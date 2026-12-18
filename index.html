@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#5DD1CF">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'"
+    >
+    <title>Pulse Grid</title>
+    <link rel="icon" type="image/svg+xml" href="assets/pulse-grid.svg">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="site-header">
+        <a class="brand" href="./" aria-label="Pulse Grid home">
+          <img src="assets/pulse-grid.svg" alt="" width="34" height="34">
+          <span>Pulse Grid</span>
+        </a>
+        <p class="site-tagline">A little break. One glowing tile at a time.</p>
+      </header>
+
+      <p class="storage-banner" id="storage-banner" role="alert" hidden></p>
+      <p class="live-region" id="live-region" aria-live="polite" aria-atomic="true"></p>
+
+      <section class="game-panel" id="signal-run-panel" aria-labelledby="signal-run-heading">
+        <header class="feature-header">
+          <div>
+            <p class="eyebrow">Take a breath, then tap</p>
+            <h1 id="signal-run-heading">Pulse Grid</h1>
+            <p class="feature-description">Follow the glowing tile and build your combo in a 45-second round.</p>
+          </div>
+        </header>
+
+        <div class="game-layout">
+          <div class="game-main">
+            <section class="game-phase game-ready" id="signal-run-ready" aria-labelledby="game-ready-title">
+              <p class="game-kicker">45-second round</p>
+              <h2 id="game-ready-title">One glowing tile. Tap it fast.</h2>
+              <p class="game-ready-copy">
+                Every hit grows your combo multiplier (up to ×5) and transforms the center icon.
+                A wrong tap or missed tile resets the combo, never your score.
+              </p>
+              <div class="game-ready-records">
+                <div class="game-record-item">
+                  <span class="game-record-label">Personal best</span>
+                  <strong class="game-record-value" id="game-ready-best">—</strong>
+                </div>
+                <div class="game-record-item">
+                  <span class="game-record-label">Last round</span>
+                  <strong class="game-record-value" id="game-ready-last">—</strong>
+                </div>
+              </div>
+              <button class="primary-button game-play-button" id="signal-run-play" type="button">Play 45 seconds</button>
+              <p class="game-keyboard-hint">Keyboard: arrows move, Enter taps, number keys 1–9 jump, P pauses.</p>
+            </section>
+
+            <section class="game-phase game-live" id="signal-run-live" aria-label="Pulse Grid round in progress" hidden>
+              <p class="game-countdown" id="signal-run-countdown" role="status" hidden></p>
+              <div class="game-hud" aria-label="Round status">
+                <div class="game-hud-item">
+                  <span class="game-hud-label">Time</span>
+                  <strong class="game-hud-value" id="signal-run-time">0:45</strong>
+                </div>
+                <div class="game-hud-item">
+                  <span class="game-hud-label">Score</span>
+                  <strong class="game-hud-value" id="signal-run-score">0</strong>
+                </div>
+                <div class="game-hud-item">
+                  <span class="game-hud-label">Combo</span>
+                  <strong class="game-hud-value" id="signal-run-combo">×1</strong>
+                  <span class="game-hud-note" id="signal-run-combo-note">0 hits</span>
+                </div>
+                <div class="game-time-track" aria-hidden="true"><span id="signal-run-time-fill"></span></div>
+              </div>
+
+              <div class="signal-grid" id="signal-run-grid" role="group" aria-label="Pulse Grid tiles. Use arrow keys to move and Enter to tap.">
+                <button class="signal-tile" type="button" data-tile-index="0" aria-label="Row 1, column 1: empty" tabindex="0"></button>
+                <button class="signal-tile" type="button" data-tile-index="1" aria-label="Row 1, column 2: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="2" aria-label="Row 1, column 3: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="3" aria-label="Row 2, column 1: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="4" aria-label="Row 2, column 2: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="5" aria-label="Row 2, column 3: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="6" aria-label="Row 3, column 1: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="7" aria-label="Row 3, column 2: empty" tabindex="-1"></button>
+                <button class="signal-tile" type="button" data-tile-index="8" aria-label="Row 3, column 3: empty" tabindex="-1"></button>
+              </div>
+
+              <div class="game-live-actions">
+                <button class="primary-button" id="signal-run-pause" type="button">Pause</button>
+              </div>
+            </section>
+
+            <section class="game-phase game-paused" id="signal-run-paused" aria-labelledby="game-paused-title" hidden>
+              <p class="game-kicker">Round paused</p>
+              <h2 id="game-paused-title">The clock is stopped.</h2>
+              <p class="game-paused-copy" id="signal-run-paused-copy">Take your time. Nothing is counting.</p>
+              <div class="game-paused-time">
+                <span>Time left</span>
+                <strong id="signal-run-paused-time">0:00</strong>
+              </div>
+              <div class="game-phase-actions">
+                <button class="primary-button" id="signal-run-resume" type="button">Resume</button>
+                <button class="text-button" id="signal-run-restart" type="button">Start over</button>
+              </div>
+            </section>
+
+            <section class="game-phase game-result" id="signal-run-result" aria-labelledby="game-result-title" hidden>
+              <p class="game-kicker">Round complete</p>
+              <h2 id="game-result-title">Nice run.</h2>
+              <p class="game-result-record" id="signal-run-record" hidden>New personal best</p>
+              <p class="game-result-score" id="signal-run-final-score">0</p>
+              <p class="game-result-caption">points</p>
+              <div class="game-result-meta">
+                <div class="game-record-item">
+                  <span class="game-record-label">Personal best</span>
+                  <strong class="game-record-value" id="signal-run-final-best">—</strong>
+                </div>
+                <div class="game-record-item">
+                  <span class="game-record-label">Best combo</span>
+                  <strong class="game-record-value" id="signal-run-final-combo">0</strong>
+                </div>
+                <div class="game-record-item">
+                  <span class="game-record-label">Hits</span>
+                  <strong class="game-record-value" id="signal-run-final-hits">0</strong>
+                </div>
+              </div>
+              <div class="game-phase-actions">
+                <button class="primary-button" id="signal-run-again" type="button">Play again</button>
+              </div>
+            </section>
+          </div>
+
+          <aside class="game-side" aria-label="Pulse Grid information">
+            <section class="game-side-card" aria-labelledby="game-how-title">
+              <h2 id="game-how-title">How it works</h2>
+              <ol class="game-how-list">
+                <li>Tap the glowing tile before it moves.</li>
+                <li>Consecutive hits build a multiplier of up to ×5 and transform the center icon.</li>
+                <li>A wrong tap or missed tile breaks the combo, not your score.</li>
+                <li>Pause whenever you like. Paused time never counts.</li>
+              </ol>
+            </section>
+            <section class="game-side-card" aria-labelledby="game-records-title">
+              <h2 id="game-records-title">Your records</h2>
+              <dl class="game-side-stats">
+                <div><dt>Best</dt><dd id="signal-run-side-best">—</dd></div>
+                <div><dt>Last</dt><dd id="signal-run-side-last">—</dd></div>
+                <div><dt>Rounds</dt><dd id="signal-run-side-rounds">0</dd></div>
+              </dl>
+            </section>
+            <section class="game-side-card" aria-labelledby="game-sound-title">
+              <h2 id="game-sound-title">Sound</h2>
+              <label class="toggle-row">
+                <input id="signal-run-sound" type="checkbox">
+                <span>Play quiet tones during the round</span>
+              </label>
+              <p class="game-side-note">Off by default. Sound only plays while this page is open.</p>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <footer class="site-footer">Records and paused rounds are saved in this browser on this device.</footer>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

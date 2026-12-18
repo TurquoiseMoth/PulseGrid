@@ -1,0 +1,19 @@
+{
+  "name": "Pulse Grid",
+  "short_name": "Pulse Grid",
+  "description": "A little break. One glowing tile at a time.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5F4EF",
+  "theme_color": "#5DD1CF",
+  "icons": [
+    {
+      "src": "assets/pulse-grid.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
