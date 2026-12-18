@@ -1,4 +1,4 @@
-const CACHE_VERSION = "pulse-grid-v1";
+const CACHE_VERSION = "pulse-grid-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,10 +6,14 @@ const APP_SHELL = [
   "./app.js",
   "./manifest.webmanifest",
   "./assets/pulse-grid.svg",
+  "./assets/fonts/InstrumentSans[wdth,wght].woff2",
   "./src/data/game-repository.js",
   "./src/domain/signal-run.js",
+  "./src/domain/progression.js",
   "./src/features/signal-run/signal-run-controller.js",
   "./src/services/audio-service.js",
+  "./src/services/haptics-service.js",
+  "./src/services/reminder-service.js",
 ];
 
 self.addEventListener("install", (event) => {

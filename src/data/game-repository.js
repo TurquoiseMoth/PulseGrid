@@ -1,12 +1,15 @@
+import { normalizePausedRound } from "../domain/signal-run.js";
 import {
-  createEmptyGameStats,
-  normalizeGameStats,
-  normalizePausedRound,
-} from "../domain/signal-run.js";
+  createEmptyProfile,
+  createEmptyStats,
+  normalizeProfile,
+  normalizeStats,
+} from "../domain/progression.js";
 
-const GAME_STATS_KEY = "pulseGrid.stats";
-const GAME_SESSION_KEY = "pulseGrid.pausedRound";
-const GAME_SOUND_KEY = "pulseGrid.soundEnabled";
+const STATS_KEY = "pulseGrid.stats";
+const PROFILE_KEY = "pulseGrid.profile";
+const SESSION_KEY = "pulseGrid.pausedRound";
+const LEGACY_SOUND_KEY = "pulseGrid.soundEnabled";
 
 function readStoredValue(key) {
   let serialized;
@@ -41,20 +44,32 @@ function writeStoredValue(key, value) {
   }
 }
 
+function loadProfile() {
+  const stored = readStoredValue(PROFILE_KEY);
+  const profile = normalizeProfile(stored);
+  const legacySound = readStoredValue(LEGACY_SOUND_KEY);
+  if (stored === null && legacySound === false) profile.soundEnabled = false;
+  return profile;
+}
+
 export async function loadSignalRunGame() {
-  const storedStats = readStoredValue(GAME_STATS_KEY);
-  const storedSession = readStoredValue(GAME_SESSION_KEY);
-  const storedSound = readStoredValue(GAME_SOUND_KEY);
+  const storedStats = readStoredValue(STATS_KEY);
   return {
-    stats: storedStats === null ? createEmptyGameStats() : normalizeGameStats(storedStats),
-    pausedRound: normalizePausedRound(storedSession),
-    soundEnabled: storedSound === true,
+    stats: storedStats === null ? createEmptyStats() : normalizeStats(storedStats),
+    profile: loadProfile(),
+    pausedRound: normalizePausedRound(readStoredValue(SESSION_KEY)),
   };
 }
 
 export async function saveSignalRunStats(stats) {
-  const normalized = normalizeGameStats(stats);
-  writeStoredValue(GAME_STATS_KEY, normalized);
+  const normalized = normalizeStats(stats);
+  writeStoredValue(STATS_KEY, normalized);
+  return normalized;
+}
+
+export async function saveSignalRunProfile(profile) {
+  const normalized = normalizeProfile(profile);
+  writeStoredValue(PROFILE_KEY, normalized);
   return normalized;
 }
 
@@ -62,15 +77,15 @@ export async function saveSignalRunSession(snapshot) {
   if (!normalizePausedRound(snapshot)) {
     throw new Error("The paused Pulse Grid session is invalid and was not saved.");
   }
-  writeStoredValue(GAME_SESSION_KEY, snapshot);
+  writeStoredValue(SESSION_KEY, snapshot);
 }
 
 export async function clearSignalRunSession() {
-  writeStoredValue(GAME_SESSION_KEY, undefined);
+  writeStoredValue(SESSION_KEY, undefined);
 }
 
-export async function saveSignalRunSoundEnabled(enabled) {
-  const next = enabled === true;
-  writeStoredValue(GAME_SOUND_KEY, next);
-  return next;
+export async function clearAllSignalRunData() {
+  for (const key of [STATS_KEY, PROFILE_KEY, SESSION_KEY, LEGACY_SOUND_KEY]) {
+    writeStoredValue(key, undefined);
+  }
 }

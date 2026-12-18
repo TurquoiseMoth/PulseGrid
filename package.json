@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A standalone, offline-friendly 45-second tapping game.",
+  "description": "An offline reflex-survival game. Tap the pulse. Bank before three.",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test \"tests/unit/*.test.js\"",

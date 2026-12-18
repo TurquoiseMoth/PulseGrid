@@ -1,13 +1,13 @@
 {
   "name": "Pulse Grid",
   "short_name": "Pulse Grid",
-  "description": "A little break. One glowing tile at a time.",
+  "description": "Tap the pulse. Bank before three.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F5F4EF",
-  "theme_color": "#5DD1CF",
+  "background_color": "#BDEB98",
+  "theme_color": "#BDEB98",
   "icons": [
     {
       "src": "assets/pulse-grid.svg",

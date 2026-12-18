@@ -1,310 +1,502 @@
-export const SIGNAL_RUN_ROUND_MS = 45_000;
 export const SIGNAL_RUN_TILE_COUNT = 9;
-export const SIGNAL_RUN_BASE_POINTS = 10;
-export const SIGNAL_RUN_COMBO_STEP = 5;
-export const SIGNAL_RUN_MAX_MULTIPLIER = 5;
-export const SIGNAL_RUN_START_TARGET_MS = 1_200;
-export const SIGNAL_RUN_MIN_TARGET_MS = 850;
-export const SIGNAL_RUN_DIFFICULTY_STEP_MS = 20;
+export const SIGNAL_RUN_BASE_POINTS = 25;
+export const SIGNAL_RUN_MAX_MULTIPLIER = 10;
+export const SIGNAL_RUN_START_TARGET_MS = 1200;
+export const SIGNAL_RUN_TOUCH_FLOOR_MS = 850;
+export const SIGNAL_RUN_REDLINE_FLOOR_MS = 600;
+export const SIGNAL_RUN_PERFECT_MS = 400;
+export const SIGNAL_RUN_GOOD_MS = 650;
+export const SIGNAL_RUN_CHAIN_MS = 400;
+export const SIGNAL_RUN_HEAT_MAX = 100;
+export const SIGNAL_RUN_FEVER_MS = 8000;
+export const SIGNAL_RUN_FEVER_BONUS_MS = 200;
+export const SIGNAL_RUN_MAX_STRIKES = 3;
+export const SIGNAL_RUN_FAULT_LIMIT = 3;
+export const SIGNAL_RUN_SNAPSHOT_VERSION = 3;
 
-const PAUSED_ROUND_FIELDS = new Set([
+export const PAUSED_ROUND_FIELDS = [
   "version",
   "startedAt",
+  "pausedAt",
+  "wave",
   "score",
   "combo",
   "bestCombo",
   "hits",
-  "misses",
-  "mistakes",
+  "faults",
+  "strikes",
+  "heat",
+  "feverRemainingMs",
   "targetIndex",
-  "remainingRoundMs",
+  "chargedIndex",
+  "trapIndex",
+  "chainStage",
+  "chainRemainingMs",
   "remainingTargetMs",
-  "pausedAt",
-]);
+  "perfectCount",
+  "goodCount",
+  "lateCount",
+  "feverTriggers",
+  "deepestWave",
+];
 
-const GAME_STATS_FIELDS = new Set(["bestScore", "lastScore", "lastPlayedAt", "roundsPlayed"]);
+const WAVE_RANGES = [
+  { wave: 1, until: 10, kind: "warmup" },
+  { wave: 2, until: 25, kind: "charge" },
+  { wave: 3, until: 40, kind: "overload" },
+  { wave: 4, until: 60, kind: "chain" },
+  { wave: 5, until: Infinity, kind: "redline" },
+];
 
-function nonNegativeInteger(value) {
-  return Number.isInteger(value) && value >= 0;
+function isFiniteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
 }
 
-function timestamp(value) {
-  return Number.isFinite(value) && value >= 0 && value <= 8.64e15;
+function nonNegativeInt(value, fallback = 0) {
+  return isFiniteNumber(value) ? Math.max(0, Math.floor(value)) : fallback;
 }
 
-function safeRandom(random) {
-  return typeof random === "function" ? random : Math.random;
+function chance(random) {
+  const value = typeof random === "function" ? random() : 0.5;
+  if (!isFiniteNumber(value)) return 0.5;
+  return Math.min(0.999999, Math.max(0, value));
 }
 
-export function targetDurationMs(hits) {
-  const safeHits = nonNegativeInteger(hits) ? hits : 0;
-  return Math.max(
-    SIGNAL_RUN_MIN_TARGET_MS,
-    SIGNAL_RUN_START_TARGET_MS - safeHits * SIGNAL_RUN_DIFFICULTY_STEP_MS,
-  );
+function withExactKeys(value, fields) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value).sort();
+  const expected = [...fields].sort();
+  return keys.length === expected.length && keys.every((key, index) => key === expected[index]);
+}
+
+function clampHeat(value) {
+  return Math.min(SIGNAL_RUN_HEAT_MAX, Math.max(0, Math.floor(value)));
 }
 
 export function comboMultiplier(combo) {
-  const safeCombo = nonNegativeInteger(combo) ? combo : 0;
-  return Math.min(
-    SIGNAL_RUN_MAX_MULTIPLIER,
-    1 + Math.floor(safeCombo / SIGNAL_RUN_COMBO_STEP),
-  );
-}
-
-export function comboGlyphStage(combo) {
-  const safeCombo = nonNegativeInteger(combo) ? combo : 0;
-  if (safeCombo <= 1) return 0;
-  if (safeCombo === 2) return 1;
-  if (safeCombo === 3) return 2;
-  if (safeCombo === 4) return 3;
-  if (safeCombo === 5) return 4;
-  if (safeCombo === 6) return 5;
-  return 6;
+  const safeCombo = nonNegativeInt(combo);
+  return Math.min(SIGNAL_RUN_MAX_MULTIPLIER, 1 + Math.floor(safeCombo / 5));
 }
 
 export function pointsForCombo(combo) {
   return SIGNAL_RUN_BASE_POINTS * comboMultiplier(combo);
 }
 
-/**
- * Picks a tile while never repeating the previous target. Passing an invalid
- * previous index picks freely. The random source is injectable so tests can
- * guarantee the same sequence every time.
- */
-export function pickTargetIndex(previousIndex, random = Math.random) {
-  const validPrevious =
-    Number.isInteger(previousIndex) &&
-    previousIndex >= 0 &&
-    previousIndex < SIGNAL_RUN_TILE_COUNT;
-  const source = safeRandom(random);
-  const roll = source();
-  const boundedRoll = Number.isFinite(roll) ? Math.min(0.999999999, Math.max(0, roll)) : 0;
-  const size = validPrevious ? SIGNAL_RUN_TILE_COUNT - 1 : SIGNAL_RUN_TILE_COUNT;
-  let index = Math.floor(boundedRoll * size);
-  if (validPrevious && index >= previousIndex) index += 1;
-  return index;
+export function comboGlyphStage(combo) {
+  return Math.min(6, Math.floor(nonNegativeInt(combo) / 5));
 }
 
-export function createRoundState({ now = Date.now(), random = Math.random } = {}) {
-  const startedAt = Number.isFinite(now) ? now : Date.now();
-  const targetIndex = pickTargetIndex(-1, random);
-  const duration = targetDurationMs(0);
+export function waveForHits(hits) {
+  const safeHits = nonNegativeInt(hits);
+  return WAVE_RANGES.find((range) => safeHits < range.until).wave;
+}
+
+export function waveKind(wave) {
+  return WAVE_RANGES.find((range) => range.wave === wave)?.kind || "warmup";
+}
+
+export function targetDurationMs(hits) {
+  const safeHits = nonNegativeInt(hits);
+  const floor = safeHits >= 60 ? SIGNAL_RUN_REDLINE_FLOOR_MS : SIGNAL_RUN_TOUCH_FLOOR_MS;
+  return Math.max(floor, SIGNAL_RUN_START_TARGET_MS - 20 * safeHits);
+}
+
+export function pickTargetIndex(previousIndex, random, excluded = []) {
+  const blocked = new Set([previousIndex, ...(Array.isArray(excluded) ? excluded : [])]);
+  const candidates = [];
+  for (let index = 0; index < SIGNAL_RUN_TILE_COUNT; index += 1) {
+    if (!blocked.has(index)) candidates.push(index);
+  }
+  if (!candidates.length) return 0;
+  const picked = Math.floor(chance(random) * candidates.length);
+  return candidates[Math.min(candidates.length - 1, picked)];
+}
+
+function isChainWave(hits, kind) {
+  return kind === "chain" || (kind === "redline" && hits % 2 === 0);
+}
+
+function spawnTarget(round, now, random) {
+  const hits = nonNegativeInt(round.hits);
+  const wave = waveForHits(hits);
+  const kind = waveKind(wave);
+  const chain = isChainWave(hits, kind);
+  const charged =
+    !chain &&
+    (hits === 10 || (kind === "charge" && chance(random) < 0.28) || (kind === "redline" && chance(random) < 0.25));
+  const targetIndex = pickTargetIndex(round.targetIndex, random);
+  const wantsTrap = !chain && (hits === 25 || kind === "overload" || kind === "redline");
+  const trapIndex = wantsTrap ? pickTargetIndex(targetIndex, random, [targetIndex]) : null;
+  const feverBonus = round.feverRemainingMs > 0 ? SIGNAL_RUN_FEVER_BONUS_MS : 0;
+  const duration = targetDurationMs(hits) + feverBonus;
   return {
-    startedAt,
-    endsAt: startedAt + SIGNAL_RUN_ROUND_MS,
+    ...round,
+    wave,
+    deepestWave: Math.max(nonNegativeInt(round.deepestWave), wave),
+    targetIndex,
+    chargedIndex: charged ? targetIndex : null,
+    trapIndex,
+    chainStage: 0,
+    chainRemainingMs: 0,
+    targetShownAt: now,
+    targetEndsAt: now + duration,
+  };
+}
+
+export function createRoundState({ now = 0, random = Math.random } = {}) {
+  const base = {
+    version: SIGNAL_RUN_SNAPSHOT_VERSION,
+    startedAt: nonNegativeInt(now),
+    wave: 1,
+    deepestWave: 1,
     score: 0,
     combo: 0,
     bestCombo: 0,
     hits: 0,
-    misses: 0,
-    mistakes: 0,
-    targetIndex,
-    targetStartedAt: startedAt,
-    targetEndsAt: startedAt + duration,
+    faults: 0,
+    strikes: 0,
+    heat: 0,
+    feverRemainingMs: 0,
+    feverEndsAt: 0,
+    targetIndex: -1,
+    chargedIndex: null,
+    trapIndex: null,
+    chainStage: 0,
+    chainRemainingMs: 0,
+    targetShownAt: nonNegativeInt(now),
+    targetEndsAt: nonNegativeInt(now) + SIGNAL_RUN_START_TARGET_MS,
+    perfectCount: 0,
+    goodCount: 0,
+    lateCount: 0,
+    chargedHits: 0,
+    feverTriggers: 0,
+    ended: false,
+    endReason: null,
+  };
+  return spawnTarget(base, nonNegativeInt(now), random);
+}
+
+export function isRoundActive(round) {
+  return Boolean(
+    round &&
+      !round.ended &&
+      nonNegativeInt(round.strikes) < SIGNAL_RUN_MAX_STRIKES,
+  );
+}
+
+function changeHeat(round, delta) {
+  if (round.feverRemainingMs > 0) return round.heat;
+  return clampHeat(round.heat + delta);
+}
+
+function startFever(round, now) {
+  if (round.feverRemainingMs > 0 || round.heat < SIGNAL_RUN_HEAT_MAX) return round;
+  const feverEndsAt = now + SIGNAL_RUN_FEVER_MS;
+  const chainRemainingMs =
+    round.chainStage === 1
+      ? round.chainRemainingMs + SIGNAL_RUN_FEVER_BONUS_MS
+      : round.chainRemainingMs;
+  return {
+    ...round,
+    heat: 0,
+    feverRemainingMs: SIGNAL_RUN_FEVER_MS,
+    feverEndsAt,
+    feverTriggers: round.feverTriggers + 1,
+    targetEndsAt: round.targetEndsAt + SIGNAL_RUN_FEVER_BONUS_MS,
+    chainRemainingMs,
   };
 }
 
-export function remainingRoundMs(round, now = Date.now()) {
-  if (!round) return 0;
-  return Math.max(0, round.endsAt - now);
+function finishIfNeeded(round, now, reason) {
+  if (reason !== "bank" && reason !== "quit" && round.strikes < SIGNAL_RUN_MAX_STRIKES) {
+    return round;
+  }
+  return { ...round, ended: true, endReason: reason || "strikes", endedAt: now };
 }
 
-export function remainingTargetMs(round, now = Date.now()) {
-  if (!round) return 0;
-  return Math.max(0, round.targetEndsAt - now);
+function addFault(round, now, random, cause, respawn) {
+  let next = {
+    ...round,
+    combo: 0,
+    heat: changeHeat(round, -10),
+    faults: nonNegativeInt(round.faults) + 1,
+  };
+  if (next.faults >= SIGNAL_RUN_FAULT_LIMIT) {
+    next = { ...next, strikes: nonNegativeInt(next.strikes) + 1, faults: 0 };
+    next = spawnTarget(next, now, random);
+    next = finishIfNeeded(next, now, "strikes");
+    return { outcome: "strike", cause, points: 0, round: next, feverStarted: false, charged: false };
+  }
+  if (respawn) next = spawnTarget(next, now, random);
+  return { outcome: "fault", cause, points: 0, round: next, feverStarted: false, charged: false };
 }
 
-/**
- * Resolves a tap against the current target. Duplicate or stale taps cannot
- * score twice because a hit immediately replaces the target and its deadline.
- */
-export function resolveTap(round, index, now = Date.now(), random = Math.random) {
-  if (!round || now >= round.endsAt) {
-    return { round, outcome: "ignored", points: 0, multiplier: 1 };
+function addStrike(round, now, random, cause, heatDelta) {
+  let next = {
+    ...round,
+    combo: 0,
+    faults: 0,
+    heat: changeHeat(round, heatDelta),
+    strikes: nonNegativeInt(round.strikes) + 1,
+  };
+  next = spawnTarget(next, now, random);
+  next = finishIfNeeded(next, now, "strikes");
+  return { outcome: "strike", cause, points: 0, round: next, feverStarted: false, charged: false };
+}
+
+function ignored(round) {
+  return { outcome: "ignored", cause: null, points: 0, round, feverStarted: false, charged: false };
+}
+
+function gradeForReaction(reactionMs) {
+  if (reactionMs <= SIGNAL_RUN_PERFECT_MS) return "perfect";
+  if (reactionMs <= SIGNAL_RUN_GOOD_MS) return "good";
+  return "late";
+}
+
+function gradePoints(grade) {
+  if (grade === "perfect") return 1.5;
+  if (grade === "good") return 1;
+  return 0.75;
+}
+
+export function resolveTap(round, index, now, random = Math.random) {
+  if (!isRoundActive(round)) return ignored(round);
+  if (!isFiniteNumber(now) || now < round.targetShownAt) return ignored(round);
+  if (now >= round.targetEndsAt) return ignored(round);
+
+  if (index === -1 || !Number.isInteger(index) || index < 0 || index >= SIGNAL_RUN_TILE_COUNT) {
+    return addFault(round, now, random, "empty", false);
   }
-  if (now >= round.targetEndsAt) {
-    return { round, outcome: "ignored", points: 0, multiplier: 1 };
-  }
-  if (!Number.isInteger(index) || index < 0 || index >= SIGNAL_RUN_TILE_COUNT) {
-    return { round, outcome: "ignored", points: 0, multiplier: 1 };
-  }
-  if (index !== round.targetIndex) {
-    return {
-      round: { ...round, combo: 0, mistakes: round.mistakes + 1 },
-      outcome: "wrong",
-      points: 0,
-      multiplier: comboMultiplier(0),
+
+  if (round.chainStage === 1) {
+    if (index !== round.targetIndex) {
+      return addFault(round, now, random, "wrong", true);
+    }
+    const chargedFactor = round.chargedIndex === round.targetIndex ? 3 : 1;
+    const feverFactor = round.feverRemainingMs > 0 ? 2 : 1;
+    const points = Math.round(
+      pointsForCombo(round.combo) * 0.5 * chargedFactor * feverFactor,
+    );
+    let next = {
+      ...round,
+      score: nonNegativeInt(round.score) + points,
+      chainStage: 0,
+      chainRemainingMs: 0,
+      heat: changeHeat(round, 10),
     };
+    const feverStarted = next.heat >= SIGNAL_RUN_HEAT_MAX && next.feverRemainingMs === 0;
+    if (feverStarted) next = startFever(next, now);
+    next = spawnTarget(next, now, random);
+    return { outcome: "chain", cause: "chain", points, round: next, feverStarted, charged: chargedFactor === 3 };
   }
 
-  const combo = round.combo + 1;
-  const multiplier = comboMultiplier(combo);
-  const points = SIGNAL_RUN_BASE_POINTS * multiplier;
-  const hits = round.hits + 1;
+  if (index === round.trapIndex) {
+    return addStrike(round, now, random, "trap", -30);
+  }
+
+  if (index !== round.targetIndex) {
+    return addFault(round, now, random, "wrong", false);
+  }
+
+  const reactionMs = Math.max(0, now - round.targetShownAt);
+  const grade = gradeForReaction(reactionMs);
+  const chargedFactor = round.chargedIndex === round.targetIndex ? 3 : 1;
+  const feverFactor = round.feverRemainingMs > 0 ? 2 : 1;
+  const points = Math.round(
+    pointsForCombo(nonNegativeInt(round.combo) + 1) *
+      gradePoints(grade) *
+      chargedFactor *
+      feverFactor,
+  );
+  const heatGain = grade === "perfect" ? 10 : grade === "good" ? 6 : 3;
+  let next = {
+    ...round,
+    score: nonNegativeInt(round.score) + points,
+    combo: nonNegativeInt(round.combo) + 1,
+    bestCombo: Math.max(nonNegativeInt(round.bestCombo), nonNegativeInt(round.combo) + 1),
+    hits: nonNegativeInt(round.hits) + 1,
+    heat: changeHeat(round, heatGain),
+    perfectCount: nonNegativeInt(round.perfectCount) + (grade === "perfect" ? 1 : 0),
+    goodCount: nonNegativeInt(round.goodCount) + (grade === "good" ? 1 : 0),
+    lateCount: nonNegativeInt(round.lateCount) + (grade === "late" ? 1 : 0),
+    chargedHits: nonNegativeInt(round.chargedHits) + (chargedFactor === 3 ? 1 : 0),
+  };
+  const feverStarted = next.heat >= SIGNAL_RUN_HEAT_MAX && next.feverRemainingMs === 0;
+  if (feverStarted) next = startFever(next, now);
+
+  const kind = waveKind(waveForHits(next.hits));
+  if (isChainWave(next.hits, kind)) {
+    const chainRemainingMs = SIGNAL_RUN_CHAIN_MS + (next.feverRemainingMs > 0 ? SIGNAL_RUN_FEVER_BONUS_MS : 0);
+    next = {
+      ...next,
+      chainStage: 1,
+      chainRemainingMs,
+      trapIndex: null,
+      targetShownAt: now,
+      targetEndsAt: now + chainRemainingMs,
+    };
+  } else {
+    next = spawnTarget(next, now, random);
+  }
   return {
-    round: {
-      ...round,
-      score: round.score + points,
-      combo,
-      bestCombo: Math.max(round.bestCombo, combo),
-      hits,
-      targetIndex: pickTargetIndex(round.targetIndex, random),
-      targetStartedAt: now,
-      targetEndsAt: now + targetDurationMs(hits),
-    },
     outcome: "hit",
+    cause: grade,
     points,
-    multiplier,
+    round: next,
+    feverStarted,
+    grade,
+    charged: chargedFactor === 3,
   };
 }
 
-export function expireTarget(round, now = Date.now(), random = Math.random) {
-  if (!round || now >= round.endsAt || now < round.targetEndsAt) {
-    return { round, outcome: "ignored" };
+export function expireTarget(round, now, random = Math.random) {
+  if (!isRoundActive(round)) return ignored(round);
+  if (!isFiniteNumber(now) || now < round.targetEndsAt) return ignored(round);
+
+  if (round.chainStage === 1) {
+    return addFault(round, now, random, "chain", true);
   }
+  if (round.chargedIndex === round.targetIndex) {
+    let next = { ...round, combo: 0 };
+    next = spawnTarget(next, now, random);
+    return { outcome: "expired", cause: "charged", points: 0, round: next, feverStarted: false, charged: true };
+  }
+  return addStrike(round, now, random, "miss", -20);
+}
+
+export function advanceRound(round, now, random = Math.random) {
+  if (!isRoundActive(round)) return ignored(round);
+  if (round.feverRemainingMs > 0 && isFiniteNumber(now) && now >= round.feverEndsAt) {
+    round = { ...round, feverRemainingMs: 0, feverEndsAt: 0 };
+  }
+  if (isFiniteNumber(now) && now >= round.targetEndsAt) {
+    return expireTarget(round, now, random);
+  }
+  return { outcome: "ignored", cause: null, points: 0, round, feverStarted: false, charged: false };
+}
+
+export function bankRound(round, now) {
+  if (!isRoundActive(round)) return ignored(round);
   return {
-    round: {
-      ...round,
-      combo: 0,
-      misses: round.misses + 1,
-      targetIndex: pickTargetIndex(round.targetIndex, random),
-      targetStartedAt: now,
-      targetEndsAt: now + targetDurationMs(round.hits),
-    },
-    outcome: "expired",
+    outcome: "bank",
+    cause: "bank",
+    points: 0,
+    feverStarted: false,
+    charged: false,
+    round: finishIfNeeded(round, now, "bank"),
   };
 }
 
-export function createPausedRound(round, now = Date.now()) {
-  if (!round) return null;
-  const roundRemaining = remainingRoundMs(round, now);
-  if (roundRemaining <= 0) return null;
+export function createPausedRound(round, now) {
+  if (!isRoundActive(round) || !isFiniteNumber(now) || now >= round.targetEndsAt || now < round.startedAt) {
+    return null;
+  }
+  const remainingTargetMs = Math.max(1, Math.floor(round.targetEndsAt - now));
   return {
-    version: 1,
+    version: SIGNAL_RUN_SNAPSHOT_VERSION,
     startedAt: round.startedAt,
-    score: round.score,
-    combo: round.combo,
-    bestCombo: round.bestCombo,
-    hits: round.hits,
-    misses: round.misses,
-    mistakes: round.mistakes,
-    targetIndex: round.targetIndex,
-    remainingRoundMs: roundRemaining,
-    remainingTargetMs: remainingTargetMs(round, now),
     pausedAt: now,
+    wave: nonNegativeInt(round.wave),
+    score: nonNegativeInt(round.score),
+    combo: nonNegativeInt(round.combo),
+    bestCombo: nonNegativeInt(round.bestCombo),
+    hits: nonNegativeInt(round.hits),
+    faults: nonNegativeInt(round.faults),
+    strikes: nonNegativeInt(round.strikes),
+    heat: clampHeat(round.heat),
+    feverRemainingMs: Math.max(0, Math.min(SIGNAL_RUN_FEVER_MS, Math.floor(round.feverRemainingMs))),
+    targetIndex: round.targetIndex,
+    chargedIndex: round.chargedIndex,
+    trapIndex: round.trapIndex,
+    chainStage: round.chainStage === 1 ? 1 : 0,
+    chainRemainingMs: round.chainStage === 1 ? remainingTargetMs : 0,
+    remainingTargetMs,
+    perfectCount: nonNegativeInt(round.perfectCount),
+    goodCount: nonNegativeInt(round.goodCount),
+    lateCount: nonNegativeInt(round.lateCount),
+    feverTriggers: nonNegativeInt(round.feverTriggers),
+    deepestWave: nonNegativeInt(round.deepestWave),
   };
 }
 
-export function isValidPausedRound(snapshot) {
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return false;
-  if (Object.keys(snapshot).some((key) => !PAUSED_ROUND_FIELDS.has(key))) return false;
-  if (snapshot.version !== 1) return false;
-  if (!timestamp(snapshot.startedAt) || !timestamp(snapshot.pausedAt)) return false;
-  if (snapshot.pausedAt < snapshot.startedAt) return false;
-  if (!nonNegativeInteger(snapshot.score)) return false;
-  if (!nonNegativeInteger(snapshot.combo)) return false;
-  if (!nonNegativeInteger(snapshot.bestCombo)) return false;
-  if (snapshot.bestCombo < snapshot.combo) return false;
-  if (!nonNegativeInteger(snapshot.hits)) return false;
-  if (!nonNegativeInteger(snapshot.misses)) return false;
-  if (!nonNegativeInteger(snapshot.mistakes)) return false;
-  if (
-    !Number.isInteger(snapshot.targetIndex) ||
-    snapshot.targetIndex < 0 ||
-    snapshot.targetIndex >= SIGNAL_RUN_TILE_COUNT
-  ) {
-    return false;
-  }
-  if (
-    !Number.isFinite(snapshot.remainingRoundMs) ||
-    snapshot.remainingRoundMs <= 0 ||
-    snapshot.remainingRoundMs > SIGNAL_RUN_ROUND_MS
-  ) {
-    return false;
-  }
-  if (
-    !Number.isFinite(snapshot.remainingTargetMs) ||
-    snapshot.remainingTargetMs < 0 ||
-    snapshot.remainingTargetMs > SIGNAL_RUN_START_TARGET_MS
-  ) {
-    return false;
-  }
+export function isValidPausedRound(value) {
+  if (!withExactKeys(value, PAUSED_ROUND_FIELDS)) return false;
+  if (value.version !== SIGNAL_RUN_SNAPSHOT_VERSION) return false;
+  const numericFields = PAUSED_ROUND_FIELDS.filter(
+    (field) => field !== "version" && !["chargedIndex", "trapIndex"].includes(field),
+  );
+  if (numericFields.some((field) => !isFiniteNumber(value[field]) || value[field] < 0)) return false;
+  if (!Number.isInteger(value.targetIndex) || value.targetIndex < 0 || value.targetIndex >= SIGNAL_RUN_TILE_COUNT) return false;
+  if (value.chargedIndex !== null && value.chargedIndex !== value.targetIndex) return false;
+  if (value.trapIndex !== null && (value.trapIndex === value.targetIndex || value.trapIndex < 0 || value.trapIndex >= SIGNAL_RUN_TILE_COUNT)) return false;
+  if (value.wave < 1 || value.wave > 5 || value.deepestWave < value.wave || value.deepestWave > 5) return false;
+  if (value.strikes >= SIGNAL_RUN_MAX_STRIKES || value.faults >= SIGNAL_RUN_FAULT_LIMIT) return false;
+  if (value.heat > SIGNAL_RUN_HEAT_MAX || value.feverRemainingMs > SIGNAL_RUN_FEVER_MS) return false;
+  if (value.chainStage !== 0 && value.chainStage !== 1) return false;
+  if (value.chainStage === 1 && (value.chainRemainingMs <= 0 || value.trapIndex !== null)) return false;
+  if (value.chainStage === 0 && value.chainRemainingMs !== 0) return false;
+  if (value.remainingTargetMs <= 0 || value.combo > value.hits || value.bestCombo < value.combo) return false;
+  if (value.pausedAt < value.startedAt) return false;
   return true;
 }
 
-export function normalizePausedRound(snapshot) {
-  return isValidPausedRound(snapshot) ? { ...snapshot } : null;
+export function normalizePausedRound(value) {
+  return isValidPausedRound(value) ? { ...value } : null;
 }
 
-export function resumePausedRound(snapshot, now = Date.now()) {
-  if (!isValidPausedRound(snapshot)) return null;
-  const safeNow = Number.isFinite(now) ? now : Date.now();
-  const targetRemaining = Math.max(
-    0,
-    Math.min(snapshot.remainingTargetMs, targetDurationMs(snapshot.hits)),
-  );
+export function resumePausedRound(value, now) {
+  const snapshot = normalizePausedRound(value);
+  if (!snapshot || !isFiniteNumber(now)) return null;
+  const windowMs =
+    snapshot.chainStage === 1
+      ? snapshot.chainRemainingMs
+      : targetDurationMs(snapshot.hits) + (snapshot.feverRemainingMs > 0 ? SIGNAL_RUN_FEVER_BONUS_MS : 0);
+  const shownElapsed = Math.max(0, windowMs - snapshot.remainingTargetMs);
   return {
+    version: SIGNAL_RUN_SNAPSHOT_VERSION,
     startedAt: snapshot.startedAt,
-    endsAt: safeNow + snapshot.remainingRoundMs,
+    wave: snapshot.wave,
+    deepestWave: snapshot.deepestWave,
     score: snapshot.score,
     combo: snapshot.combo,
     bestCombo: snapshot.bestCombo,
     hits: snapshot.hits,
-    misses: snapshot.misses,
-    mistakes: snapshot.mistakes,
+    faults: snapshot.faults,
+    strikes: snapshot.strikes,
+    heat: snapshot.heat,
+    feverRemainingMs: snapshot.feverRemainingMs,
+    feverEndsAt: snapshot.feverRemainingMs > 0 ? now + snapshot.feverRemainingMs : 0,
     targetIndex: snapshot.targetIndex,
-    targetStartedAt: safeNow,
-    targetEndsAt: safeNow + (targetRemaining > 0 ? targetRemaining : targetDurationMs(snapshot.hits)),
+    chargedIndex: snapshot.chargedIndex,
+    trapIndex: snapshot.trapIndex,
+    chainStage: snapshot.chainStage,
+    chainRemainingMs: snapshot.chainRemainingMs,
+    targetShownAt: now - shownElapsed,
+    targetEndsAt: now + snapshot.remainingTargetMs,
+    perfectCount: snapshot.perfectCount,
+    goodCount: snapshot.goodCount,
+    lateCount: snapshot.lateCount,
+    chargedHits: 0,
+    feverTriggers: snapshot.feverTriggers,
+    ended: false,
+    endReason: null,
   };
 }
 
-export function createEmptyGameStats() {
+export function runSummary(round) {
+  const hits = nonNegativeInt(round.hits);
   return {
-    bestScore: null,
-    lastScore: null,
-    lastPlayedAt: null,
-    roundsPlayed: 0,
+    score: nonNegativeInt(round.score),
+    deepestWave: nonNegativeInt(round.deepestWave),
+    bestCombo: nonNegativeInt(round.bestCombo),
+    hits,
+    perfectCount: nonNegativeInt(round.perfectCount),
+    goodCount: nonNegativeInt(round.goodCount),
+    lateCount: nonNegativeInt(round.lateCount),
+    feverTriggers: nonNegativeInt(round.feverTriggers),
+    accuracy: hits > 0 ? nonNegativeInt(round.perfectCount) / hits : 0,
+    endReason: round.endReason || "bank",
+    banked: round.endReason === "bank",
   };
-}
-
-export function normalizeGameStats(raw) {
-  const empty = createEmptyGameStats();
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty;
-  if (Object.keys(raw).some((key) => !GAME_STATS_FIELDS.has(key))) return empty;
-  const bestScore = nonNegativeInteger(raw.bestScore) ? raw.bestScore : null;
-  const lastScore = nonNegativeInteger(raw.lastScore) ? raw.lastScore : null;
-  const lastPlayedAt = timestamp(raw.lastPlayedAt) ? raw.lastPlayedAt : null;
-  const roundsPlayed = nonNegativeInteger(raw.roundsPlayed) ? raw.roundsPlayed : 0;
-  if (bestScore === null && lastScore !== null) {
-    return { ...empty, lastScore, lastPlayedAt, roundsPlayed };
-  }
-  return { bestScore, lastScore, lastPlayedAt, roundsPlayed };
-}
-
-/**
- * Merges one finished round into the stored record. This function is pure and
- * expected to be called exactly once per round; callers own the guard that
- * prevents a duplicate finish event from saving the same round twice.
- */
-export function recordRoundResult(stats, score, now = Date.now()) {
-  const current = normalizeGameStats(stats);
-  const safeScore = nonNegativeInteger(score) ? score : 0;
-  const playedAt = Number.isFinite(now) ? now : Date.now();
-  const isRecord =
-    safeScore > 0 && (current.bestScore === null || safeScore > current.bestScore);
-  return {
-    stats: {
-      bestScore: isRecord ? safeScore : current.bestScore,
-      lastScore: safeScore,
-      lastPlayedAt: playedAt,
-      roundsPlayed: current.roundsPlayed + 1,
-    },
-    isRecord,
-  };
-}
-
-export function formatGameTime(milliseconds) {
-  const seconds = Math.ceil(Math.max(0, milliseconds) / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
