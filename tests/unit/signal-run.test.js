@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import {
   SIGNAL_RUN_BASE_POINTS,
   SIGNAL_RUN_CHAIN_MS,
+  SIGNAL_RUN_DROP_CHANCE,
+  SIGNAL_RUN_DROP_POINTS,
   SIGNAL_RUN_FEVER_MS,
   SIGNAL_RUN_HEAT_MAX,
+  SIGNAL_RUN_LEAD_IN_MS,
   SIGNAL_RUN_TILE_COUNT,
   advanceRound,
   bankRound,
@@ -13,6 +16,7 @@ import {
   createPausedRound,
   createRoundState,
   expireTarget,
+  flowSwingMs,
   isRoundActive,
   isValidPausedRound,
   normalizePausedRound,
@@ -32,10 +36,14 @@ import {
   createDailySeed,
   createEmptyProfile,
   createEmptyStats,
+  createGhostPath,
   createGhostPace,
+  createSeededRandom,
   equipUnlock,
   ghostProgress,
   goalForStreak,
+  masteryRank,
+  nextMasteryHint,
   normalizeProfile,
   normalizeStats,
   purchaseUnlock,
@@ -48,6 +56,11 @@ const NOW = 1_800_000_000_000;
 
 function fixedRandom(value = 0.5) {
   return () => value;
+}
+
+function startRound(now = NOW, random = fixedRandom(), randomState = 0) {
+  const created = createRoundState({ now, random, randomState });
+  return advanceRound(created, now + SIGNAL_RUN_LEAD_IN_MS, random).round;
 }
 
 function hitAt(round, now, random = fixedRandom()) {
@@ -74,11 +87,16 @@ function playHits(round, count, startNow, random = fixedRandom(), reactionMs = 0
   return { round: current, now };
 }
 
-test("difficulty shortens windows to the touch floor then the redline floor", () => {
-  assert.equal(targetDurationMs(0), 1200);
-  assert.equal(targetDurationMs(10), 1000);
-  assert.equal(targetDurationMs(30), 850);
+test("difficulty shortens with small flow swings to the redline floor", () => {
+  assert.equal(flowSwingMs(0), 0);
+  assert.ok(flowSwingMs(10) > 0);
+  assert.ok(flowSwingMs(16) < 0);
+  const samples = Array.from({ length: 61 }, (_, hits) => targetDurationMs(hits));
+  assert.equal(samples[0], 1200);
+  assert.equal(targetDurationMs(64), 600);
   assert.equal(targetDurationMs(100), 600);
+  assert.ok(samples.every((value) => value >= 600 && value <= 1200));
+  assert.ok(samples.some((value, hits) => hits > 0 && value > samples[hits - 1]));
   assert.equal(targetDurationMs("x"), 1200);
   assert.equal(waveForHits(0), 1);
   assert.equal(waveForHits(10), 2);
@@ -116,40 +134,59 @@ test("targets never repeat and pick deterministically", () => {
   }
 });
 
-test("a run starts live with one target and no round deadline", () => {
-  const round = createRoundState({ now: NOW, random: fixedRandom() });
-  assert.equal(round.targetIndex, 4);
-  assert.equal(round.wave, 1);
-  assert.equal(round.score, 0);
-  assert.equal(round.targetEndsAt, NOW + 1200);
-  assert.equal(round.chargedIndex, null);
-  assert.equal(round.trapIndex, null);
-  assert.equal("endsAt" in round, false);
-  assert.equal(isRoundActive(round), true);
+test("a run waits through the lead-in before showing one target", () => {
+  const created = createRoundState({ now: NOW, random: fixedRandom() });
+  assert.equal(created.targetIndex, -1);
+  assert.equal(created.pendingSpawnAt, NOW + SIGNAL_RUN_LEAD_IN_MS);
+  assert.equal(created.targetEndsAt, NOW + SIGNAL_RUN_LEAD_IN_MS + 1200);
+  const spawned = advanceRound(created, NOW + SIGNAL_RUN_LEAD_IN_MS, fixedRandom()).round;
+  assert.equal(spawned.targetIndex, 4);
+  assert.equal(spawned.pendingSpawnAt, 0);
+  assert.equal(spawned.wave, 1);
+  assert.equal(spawned.score, 0);
+  assert.equal(spawned.chargedIndex, null);
+  assert.equal(spawned.trapIndex, null);
+  assert.equal(isRoundActive(spawned), true);
 });
 
-test("grades award distinct points and heat", () => {
-  const perfect = hitAt(createRoundState({ now: NOW, random: fixedRandom() }), NOW + 100);
+test("grades use the current window so perfect stays attainable", () => {
+  const perfect = hitAt(startRound(), NOW + SIGNAL_RUN_LEAD_IN_MS + 100);
   assert.equal(perfect.points, 38);
   assert.equal(perfect.grade, "perfect");
   assert.equal(perfect.round.heat, 10);
 
-  const good = hitAt(createRoundState({ now: NOW, random: fixedRandom() }), NOW + 500);
+  const good = hitAt(startRound(), NOW + SIGNAL_RUN_LEAD_IN_MS + 500);
   assert.equal(good.points, 25);
   assert.equal(good.grade, "good");
   assert.equal(good.round.heat, 6);
 
-  const late = hitAt(createRoundState({ now: NOW, random: fixedRandom() }), NOW + 700);
+  const late = hitAt(startRound(), NOW + SIGNAL_RUN_LEAD_IN_MS + 1000);
   assert.equal(late.points, 19);
   assert.equal(late.grade, "late");
   assert.equal(late.round.heat, 3);
+
+  const fast = startRound();
+  const shortWindow = { ...fast, targetShownAt: NOW, targetEndsAt: NOW + 600 };
+  assert.equal(hitAt(shortWindow, NOW + 200).grade, "perfect");
 });
 
-test("charged tiles pay triple and missed charged tiles cost no strike", () => {
+test("late taps near the edge read as near misses and drops pay credits", () => {
+  const near = hitAt(startRound(), NOW + SIGNAL_RUN_LEAD_IN_MS + 1150);
+  assert.equal(near.nearMiss, true);
+  assert.equal(near.bonus, false);
+
+  const dropped = hitAt(startRound(), NOW + SIGNAL_RUN_LEAD_IN_MS + 100, fixedRandom(0));
+  assert.equal(dropped.bonus, true);
+  assert.equal(dropped.points, 38 + SIGNAL_RUN_DROP_POINTS);
+  assert.equal(dropped.round.bonusDrops, 1);
+  assert.equal(SIGNAL_RUN_DROP_CHANCE > 0, true);
+});
+
+test("charged tiles pay triple and missed charged tiles cost a fault", () => {
   const { round: chargedRound, now } = playHits(
-    createRoundState({ now: NOW, random: fixedRandom() }),
+    startRound(),
     10,
-    NOW,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
     fixedRandom(),
     700,
   );
@@ -163,40 +200,51 @@ test("charged tiles pay triple and missed charged tiles cost no strike", () => {
   assert.equal(charged.round.chargedHits, 1);
 
   const missed = expireTarget(chargedRound, chargedRound.targetEndsAt + 1, fixedRandom());
-  assert.equal(missed.cause, "charged");
+  assert.equal(missed.cause, "miss");
+  assert.equal(missed.outcome, "fault");
   assert.equal(missed.round.strikes, 0);
   assert.equal(missed.round.combo, 0);
 });
 
-test("wrong taps build faults, and three faults become one strike", () => {
-  let round = playHits(createRoundState({ now: NOW, random: fixedRandom() }), 3, NOW).round;
+test("wrong taps and misses build faults, and three faults become one strike", () => {
+  let round = playHits(startRound(), 3, NOW + SIGNAL_RUN_LEAD_IN_MS).round;
   const wrongIndex = (round.targetIndex + 1) % SIGNAL_RUN_TILE_COUNT;
   for (let fault = 1; fault <= 3; fault += 1) {
-    const wrong = resolveTap(round, wrongIndex, NOW + 1000 + fault, fixedRandom());
+    const wrong = resolveTap(round, wrongIndex, NOW + 700 + fault, fixedRandom());
     round = wrong.round;
     assert.equal(wrong.outcome, fault < 3 ? "fault" : "strike");
     assert.equal(round.faults, fault < 3 ? fault : 0);
     assert.equal(round.strikes, fault < 3 ? 0 : 1);
     assert.equal(round.combo, 0);
   }
+
+  let missedRound = startRound();
+  for (let fault = 1; fault <= 3; fault += 1) {
+    const missed = expireTarget(missedRound, missedRound.targetEndsAt + 1, fixedRandom());
+    missedRound = missed.round;
+    assert.equal(missed.outcome, fault < 3 ? "fault" : "strike");
+    assert.equal(missedRound.strikes, fault < 3 ? 0 : 1);
+  }
 });
 
-test("misses and trap taps take strikes and end the run at three", () => {
-  let round = createRoundState({ now: NOW, random: fixedRandom() });
-  for (let index = 0; index < 3; index += 1) {
-    const expired = expireTarget(round, round.targetEndsAt + 1, fixedRandom());
-    round = expired.round;
-    assert.equal(expired.outcome, "strike");
-    assert.equal(round.strikes, index + 1);
+test("trap taps take an instant strike and nine faults end the run", () => {
+  let round = startRound();
+  for (let strike = 1; strike <= 3; strike += 1) {
+    for (let fault = 1; fault <= 3; fault += 1) {
+      const expired = expireTarget(round, round.targetEndsAt + 1, fixedRandom());
+      round = expired.round;
+      assert.equal(expired.outcome, fault < 3 ? "fault" : "strike");
+    }
+    assert.equal(round.strikes, strike);
   }
   assert.equal(round.ended, true);
   assert.equal(round.endReason, "strikes");
   assert.equal(isRoundActive(round), false);
 
   const { round: trappedRound, now } = playHits(
-    createRoundState({ now: NOW, random: fixedRandom() }),
+    startRound(),
     25,
-    NOW,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
   );
   assert.equal(trappedRound.wave, 3);
   assert.notEqual(trappedRound.trapIndex, null);
@@ -208,9 +256,9 @@ test("misses and trap taps take strikes and end the run at three", () => {
 
 test("chain taps score a bonus without taking a strike on the second miss", () => {
   const { round: rawChainRound, now } = playHits(
-    createRoundState({ now: NOW, random: fixedRandom() }),
+    startRound(),
     40,
-    NOW,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
   );
   const chainRound = { ...rawChainRound, feverRemainingMs: 0, feverEndsAt: 0 };
   assert.equal(chainRound.wave, 4);
@@ -235,15 +283,15 @@ test("chain taps score a bonus without taking a strike on the second miss", () =
 });
 
 test("fever doubles points, extends windows, and gives no heat", () => {
-  const base = createRoundState({ now: NOW, random: fixedRandom() });
+  const base = startRound();
   const hot = { ...base, heat: SIGNAL_RUN_HEAT_MAX - 5 };
-  const triggered = hitAt(hot, NOW + 100);
+  const triggered = hitAt(hot, NOW + SIGNAL_RUN_LEAD_IN_MS + 100);
   assert.equal(triggered.feverStarted, true);
   assert.equal(triggered.round.feverRemainingMs, SIGNAL_RUN_FEVER_MS);
   assert.equal(triggered.round.heat, 0);
   assert.equal(triggered.round.feverTriggers, 1);
 
-  const during = hitAt(triggered.round, NOW + 200);
+  const during = hitAt(triggered.round, NOW + SIGNAL_RUN_LEAD_IN_MS + 200);
   assert.equal(during.points, 75);
   assert.equal(during.round.heat, 0);
 
@@ -256,9 +304,9 @@ test("fever doubles points, extends windows, and gives no heat", () => {
   assert.equal(ended.outcome, "ignored");
 });
 
-test("banking ends the run and halves unbanked credits on death", () => {
-  const base = createRoundState({ now: NOW, random: fixedRandom() });
-  const scored = hitAt(base, NOW + 100).round;
+test("banking ends the run and death pays a third of the credits", () => {
+  const base = startRound();
+  const scored = hitAt(base, NOW + SIGNAL_RUN_LEAD_IN_MS + 100).round;
   const banked = bankRound(scored, NOW + 200);
   assert.equal(banked.round.ended, true);
   assert.equal(banked.round.endReason, "bank");
@@ -275,28 +323,70 @@ test("banking ends the run and halves unbanked credits on death", () => {
     summary,
     NOW,
   );
-  assert.equal(bankedProgress.credits, calculateCredits(summary));
-  assert.equal(deadProgress.credits, Math.floor(bankedProgress.credits / 2));
+  const potential = calculateCredits({ ...summary, banked: true });
+  assert.equal(bankedProgress.credits, potential);
+  assert.equal(deadProgress.credits, Math.floor(potential / 3));
+  assert.ok(calculateCredits({ ...summary, score: 1000, banked: true }) > potential);
 });
 
-test("paused snapshots use the exact v3 field set and restore live state", () => {
-  const round = hitAt(createRoundState({ now: NOW, random: fixedRandom() }), NOW + 100).round;
-  const paused = createPausedRound(round, NOW + 150);
+test("drops add credits and mastery steps stay reachable", () => {
+  const base = {
+    score: 300,
+    deepestWave: 3,
+    feverTriggers: 1,
+    bestCombo: 5,
+    banked: true,
+  };
+  assert.equal(calculateCredits({ ...base, bonusDrops: 2 }) - calculateCredits(base), 8);
+  assert.equal(masteryRank(createEmptyStats()), "New signal");
+  assert.equal(masteryRank({ ...createEmptyStats(), bestScore: 800 }), "Reader");
+  assert.match(nextMasteryHint({ ...createEmptyStats(), bestScore: 800 }), /1,500/);
+  assert.equal(normalizeProfile({ ...createEmptyProfile(), callsign: "  NOVA  " }).callsign, "NOVA");
+});
+
+test("paused snapshots preserve mode, scoring counters, and active elapsed time", () => {
+  const { round: chargedRound, now } = playHits(
+    startRound(),
+    10,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
+    fixedRandom(0),
+    700,
+  );
+  const round = resolveTap(chargedRound, chargedRound.targetIndex, now, fixedRandom(0)).round;
+  const pausedAt = now + 150;
+  const paused = createPausedRound(round, pausedAt, "practice");
   assert.ok(paused);
   assert.deepEqual(Object.keys(paused).sort(), [...PAUSED_ROUND_FIELDS].sort());
   assert.equal(isValidPausedRound(paused), true);
-  assert.equal(isValidPausedRound({ ...paused, version: 2 }), false);
+  assert.equal(isValidPausedRound({ ...paused, version: 3 }), false);
+  assert.equal(isValidPausedRound({ ...paused, version: 4 }), false);
+  assert.equal(isValidPausedRound({ ...paused, version: 5 }), false);
+  assert.equal(isValidPausedRound({ ...paused, mode: "unknown" }), false);
+  assert.equal(isValidPausedRound({ ...paused, chargedHits: round.hits + 1 }), false);
   assert.equal(isValidPausedRound({ ...paused, extra: true }), false);
   assert.equal(isValidPausedRound({ ...paused, score: -1 }), false);
   assert.equal(isValidPausedRound({ ...paused, targetIndex: 9 }), false);
   assert.equal(isValidPausedRound({ ...paused, chainStage: 1, chainRemainingMs: 0 }), false);
   assert.equal(normalizePausedRound({ bogus: true }), null);
 
+  const { mode, chargedHits, ...legacySnapshot } = paused;
+  legacySnapshot.version = 5;
+  legacySnapshot.rngState = 123;
+  const migrated = normalizePausedRound(legacySnapshot);
+  assert.equal(migrated.version, 6);
+  assert.equal(migrated.mode, "daily");
+  assert.equal(migrated.chargedHits, 0);
+
   const resumedAt = NOW + 60_000;
   const resumed = resumePausedRound(paused, resumedAt);
   assert.ok(resumed);
   assert.equal(resumed.score, round.score);
   assert.equal(resumed.combo, round.combo);
+  assert.equal(resumed.rngState, paused.rngState);
+  assert.equal(resumed.bonusDrops, paused.bonusDrops);
+  assert.equal(resumed.chargedHits, chargedHits);
+  assert.equal(resumed.mode, mode);
+  assert.equal(resumedAt - resumed.startedAt, pausedAt - round.startedAt);
   assert.equal(resumed.targetEndsAt, resumedAt + paused.remainingTargetMs);
 });
 
@@ -316,7 +406,7 @@ test("stats migrate old fields and record one result per call", () => {
   assert.equal(second.stats.runsPlayed, 2);
 });
 
-test("daily seed, ghost pace, and streak freezes are deterministic", () => {
+test("daily seed, ghost path, and seeded random are deterministic", () => {
   const first = createDailySeed(Date.UTC(2026, 0, 1));
   const again = createDailySeed(Date.UTC(2026, 0, 1));
   const next = createDailySeed(Date.UTC(2026, 0, 2));
@@ -325,7 +415,23 @@ test("daily seed, ghost pace, and streak freezes are deterministic", () => {
   const pace = createGhostPace(first.seed);
   assert.equal(pace.length, 120);
   assert.ok(ghostProgress(pace, 60_000) > 0);
+  const pathA = createGhostPath(first.seed);
+  const pathB = createGhostPath(first.seed);
+  assert.deepEqual(pathA, pathB);
+  assert.equal(pathA.length, 30);
+  assert.ok(pathA.every((step) => step.index >= 0 && step.index < 9));
+  const randomA = createSeededRandom(first.seed);
+  const randomB = createSeededRandom(first.seed);
+  const valuesA = Array.from({ length: 5 }, () => randomA());
+  const valuesB = Array.from({ length: 5 }, () => randomB());
+  assert.deepEqual(valuesA, valuesB);
+  const state = randomA.getState();
+  const later = randomA();
+  randomA.setState(state);
+  assert.equal(randomA(), later);
+});
 
+test("streak freezes only survive banked days", () => {
   const profile = {
     ...createEmptyProfile(),
     streak: 5,
@@ -340,7 +446,49 @@ test("daily seed, ghost pace, and streak freezes are deterministic", () => {
   assert.equal(progress.streak, 5);
   assert.equal(progress.profile.streakFreezes, 0);
   assert.equal(progress.profile.credits > 0, true);
-  assert.equal(goalForStreak(2), "Two in a row.");
+
+  const death = applyRunToProgress(
+    { stats: createEmptyStats(), profile: { ...profile, lastPlayedDate: "2026-01-01", streakFreezes: 0 } },
+    { score: 100, deepestWave: 2, bestCombo: 4, accuracy: 0.5, banked: false },
+    Date.UTC(2026, 0, 2),
+  );
+  assert.equal(death.streak, 1);
+  assert.equal(goalForStreak(2), "Two banked days in a row.");
+});
+
+test("streak freezes are not re-awarded by same-day repeat banks", () => {
+  const state = {
+    stats: createEmptyStats(),
+    profile: {
+      ...createEmptyProfile(),
+      streak: 2,
+      lastPlayedDate: "2026-01-01",
+    },
+  };
+  const today = Date.UTC(2026, 0, 2);
+  const thirdDay = applyRunToProgress(
+    state,
+    { score: 100, deepestWave: 2, bestCombo: 4, accuracy: 0.5, banked: true },
+    today,
+  );
+  assert.equal(thirdDay.streak, 3);
+  assert.equal(thirdDay.profile.streakFreezes, 1);
+
+  const death = applyRunToProgress(
+    thirdDay,
+    { score: 100, deepestWave: 2, bestCombo: 4, accuracy: 0.5, banked: false },
+    today,
+  );
+  assert.equal(death.streak, 3);
+  assert.equal(death.profile.streakFreezes, 0);
+
+  const repeatBank = applyRunToProgress(
+    death,
+    { score: 100, deepestWave: 2, bestCombo: 4, accuracy: 0.5, banked: true },
+    today,
+  );
+  assert.equal(repeatBank.streak, 3);
+  assert.equal(repeatBank.profile.streakFreezes, 0);
 });
 
 test("unlocks can be bought and equipped into two slots", () => {

@@ -44,14 +44,3 @@ export function downloadReminderFile({ seedKey, now = Date.now() } = {}) {
     return false;
   }
 }
-
-export async function requestNotificationPermission() {
-  if (typeof Notification === "undefined") return "unsupported";
-  if (Notification.permission === "granted") return "granted";
-  if (Notification.permission === "denied") return "denied";
-  try {
-    return await Notification.requestPermission();
-  } catch {
-    return "denied";
-  }
-}

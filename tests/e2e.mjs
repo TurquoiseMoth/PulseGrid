@@ -12,6 +12,7 @@ const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".mp3": "audio/mpeg",
   ".mjs": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
@@ -59,6 +60,7 @@ function startStaticServer() {
         "Content-Type",
         MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream",
       );
+      response.setHeader("Content-Length", fileInfo.size);
       response.writeHead(200);
       createReadStream(filePath).pipe(response);
     } catch {
@@ -93,6 +95,22 @@ try {
   await page.addInitScript(() => {
     const realNow = Date.now.bind(Date);
     window.__pulseGridTestNow = null;
+    window.__pulseGridAudioCalls = [];
+    HTMLMediaElement.prototype.play = function () {
+      window.__pulseGridAudioCalls.push({
+        method: "play",
+        path: new URL(this.src).pathname,
+      });
+      return Promise.resolve();
+    };
+    const nativePause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function () {
+      window.__pulseGridAudioCalls.push({
+        method: "pause",
+        path: new URL(this.src).pathname,
+      });
+      nativePause.call(this);
+    };
     Date.now = () => window.__pulseGridTestNow ?? realNow();
   });
 
@@ -104,14 +122,83 @@ try {
   assert.doesNotMatch(await page.locator("body").innerText(), /45-second|NextMove|Nice run/i);
   assert.equal(await page.locator("#signal-run-countdown").count(), 0);
   assert.equal(await page.locator("#signal-run-time").count(), 0);
-
+  assert.equal(await page.locator("#signal-run-heat-fire").count(), 1);
+  assert.equal(await page.locator("#signal-run-mode-daily").count(), 1);
+  assert.equal(await page.locator("#signal-run-practice").count(), 1);
+  assert.equal(await page.locator("#signal-run-help").count(), 1);
+  assert.equal(await page.locator("#signal-run-help-panel").isVisible(), true);
+  assert.equal(await page.locator("#signal-run-practice").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#signal-run-callsign").count(), 1);
+  assert.equal(await page.locator("#goal-run-bar").count(), 1);
+  await page.click("#signal-run-help");
+  assert.equal(await page.locator("#signal-run-help-panel").isVisible(), false);
+  await page.click("#signal-run-mode-endless");
   await page.click("#signal-run-play");
   await page.waitForSelector("#signal-run-live:not([hidden])");
+  await page.waitForFunction(
+    () => window.__pulseGridAudioCalls.some((call) => call.method === "play"),
+  );
+  assert.deepEqual(
+    await page.evaluate(() => window.__pulseGridAudioCalls[0]),
+    { method: "play", path: "/Final_Combo_Run.mp3" },
+  );
+  assert.equal(await page.locator("#signal-run-grid .signal-tile:focus").count(), 1);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(
+    await page.locator("#signal-run-grid .signal-tile:focus").getAttribute("data-tile-index"),
+    "1",
+  );
+  assert.equal(
+    await page.locator("#signal-run-grid .signal-tile[tabindex='0']").getAttribute("data-tile-index"),
+    "1",
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(
+    await page.locator("#game-main").evaluate((main) => main.classList.contains("is-stage")),
+    true,
+  );
+  assert.equal(await page.locator("#signal-run-strike-pips .life-heart").count(), 3);
+  assert.equal(await page.locator("#signal-run-live .hud-icon").count(), 5);
   await page.waitForFunction(
     () => document.querySelector("#signal-run-grid .signal-tile.is-target"),
     null,
     { timeout: 8_000 },
   );
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(
+    () => {
+      const target = document.querySelector("#signal-run-grid .signal-tile.is-target");
+      return target && getComputedStyle(target).backgroundColor === "rgb(216, 240, 1)";
+    },
+    null,
+    { timeout: 2_000 },
+  );
+  const arcadeStyles = await page.locator("#signal-run-grid").evaluate((grid) => {
+    const target = grid.querySelector(".signal-tile.is-target");
+    const idle = grid.querySelector(".signal-tile:not(.is-target)");
+    const bounds = grid.getBoundingClientRect();
+    const targetBounds = target.getBoundingClientRect();
+    const idleBounds = idle.getBoundingClientRect();
+    const targetStyle = getComputedStyle(target);
+    const gridStyle = getComputedStyle(grid);
+    return {
+      gridSurface: gridStyle.backgroundColor,
+      gridFrame: gridStyle.borderTopColor,
+      targetSurface: targetStyle.backgroundColor,
+      targetTransform: targetStyle.transform,
+      tileSizeDelta: Math.max(
+        Math.abs(targetBounds.width - idleBounds.width),
+        Math.abs(targetBounds.height - idleBounds.height),
+      ),
+      centerOffset: Math.abs(bounds.left + bounds.width / 2 - window.innerWidth / 2),
+    };
+  });
+  assert.equal(arcadeStyles.gridSurface, "rgb(240, 247, 255)");
+  assert.equal(arcadeStyles.gridFrame, "rgb(216, 240, 1)");
+  assert.equal(arcadeStyles.targetSurface, "rgb(216, 240, 1)");
+  assert.equal(arcadeStyles.targetTransform, "none");
+  assert.ok(arcadeStyles.tileSizeDelta <= 1, "Target tile keeps the same size as idle tiles");
+  assert.ok(arcadeStyles.centerOffset <= 1, "Live grid is centered in the viewport");
   await page.locator("#signal-run-grid .signal-tile.is-target").click();
   await page.waitForFunction(
     () => {
@@ -121,9 +208,39 @@ try {
     null,
     { timeout: 2_000 },
   );
+  assert.ok((await page.locator("#signal-run-grid .score-pop").count()) > 0);
+  assert.ok((await page.locator("#signal-run-grid .spark").count()) >= 6);
+  assert.equal(
+    await page.locator("#signal-run-grid .signal-tile.is-hit").evaluate(
+      (tile) => getComputedStyle(tile).transform,
+    ),
+    "none",
+  );
+  const pointerScore = Number(
+    (await page.locator("#signal-run-score").innerText()).replace(/,/g, ""),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#signal-run-grid .signal-tile.is-target"),
+    null,
+    { timeout: 8_000 },
+  );
+  await page.locator("#signal-run-grid .signal-tile.is-target").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (previousScore) => {
+      const value = document.querySelector("#signal-run-score")?.textContent;
+      return value && Number(value.replace(/,/g, "")) > previousScore;
+    },
+    pointerScore,
+    { timeout: 2_000 },
+  );
 
   await page.click("#signal-run-pause");
   await page.waitForSelector("#signal-run-paused:not([hidden])");
+  await page.waitForFunction(
+    () => window.__pulseGridAudioCalls.some((call) => call.method === "pause"),
+  );
+  assert.equal(await page.locator("#signal-run-resume").evaluate((button) => button === document.activeElement), true);
   const pausedScore = await page.locator("#signal-run-paused-score").innerText();
   assert.equal(
     await page.evaluate(() => Boolean(localStorage.getItem("pulseGrid.pausedRound"))),
@@ -133,29 +250,68 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#signal-run-paused:not([hidden])");
   assert.equal(await page.locator("#signal-run-paused-score").innerText(), pausedScore);
+  assert.equal(await page.locator("#signal-run-resume").evaluate((button) => button === document.activeElement), true);
   await page.click("#signal-run-resume");
   await page.waitForSelector("#signal-run-live:not([hidden])");
+  await page.waitForFunction(
+    () => window.__pulseGridAudioCalls.some((call) => call.method === "play"),
+  );
+  assert.equal(await page.locator("#signal-run-grid .signal-tile:focus").count(), 1);
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const tabletLayout = await page.locator("#signal-run-grid").evaluate((grid) => {
+    const bounds = grid.getBoundingClientRect();
+    return {
+      centerOffset: Math.abs(bounds.left + bounds.width / 2 - window.innerWidth / 2),
+      width: bounds.width,
+    };
+  });
+  assert.ok(tabletLayout.centerOffset <= 1, "Tablet grid remains centered");
+  assert.ok(tabletLayout.width >= 300, "Tablet grid uses the available space");
 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   assert.ok(mobileOverflow <= 1, `Mobile overflows horizontally by ${mobileOverflow}px`);
-  assert.equal(
-    await page.locator("#signal-run-grid").evaluate((grid) =>
-      [...grid.querySelectorAll(".signal-tile")].every((tile) => {
-        const bounds = tile.getBoundingClientRect();
-        return bounds.width >= 44 && bounds.height >= 44;
+  const mobileLayout = await page.locator("#signal-run-grid").evaluate((grid) => {
+    const bounds = grid.getBoundingClientRect();
+    return {
+      centerOffset: Math.abs(bounds.left + bounds.width / 2 - window.innerWidth / 2),
+      tilesMeetTargetSize: [...grid.querySelectorAll(".signal-tile")].every((tile) => {
+        const tileBounds = tile.getBoundingClientRect();
+        return tileBounds.width >= 44 && tileBounds.height >= 44;
       }),
-    ),
-    true,
+    };
+  });
+  assert.ok(mobileLayout.centerOffset <= 1, "Phone grid remains centered");
+  assert.equal(mobileLayout.tilesMeetTargetSize, true);
+  await page.setViewportSize({ width: 320, height: 740 });
+  const narrowOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
+  assert.ok(narrowOverflow <= 1, `Narrow phone overflows horizontally by ${narrowOverflow}px`);
 
   await page.click("#signal-run-bank");
   await page.waitForSelector("#signal-run-result:not([hidden])");
   const bankedScore = await page.locator("#signal-run-final-score").innerText();
+  assert.equal(
+    await page.locator("#signal-run-result").evaluate((result) => result.classList.contains("is-bank")),
+    true,
+  );
   assert.match(await page.locator("#signal-run-result-title").innerText(), /^Banked /);
   assert.ok(Number(bankedScore.replace(/,/g, "")) > 0);
+  assert.match(await page.locator("#signal-run-grade-breakdown").innerText(), /Perfect/);
+  assert.match(await page.locator("#signal-run-credit-breakdown").innerText(), /bank would pay/);
+  assert.match(await page.locator("#signal-run-callsign").innerText(), /Anonymous/i);
+  assert.match(await page.locator("#signal-run-next-hook").innerText(), /Next:/i);
+  await page.fill("#profile-callsign", "NOVA");
+  await page.locator("#profile-callsign").dispatchEvent("change");
+  await page.waitForFunction(
+    () => document.querySelector("#game-ready-callsign")?.textContent === "NOVA",
+    null,
+    { timeout: 2_000 },
+  );
   assert.equal(
     await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
     1,
@@ -166,21 +322,44 @@ try {
 
   await page.click("#signal-run-again");
   await page.waitForSelector("#signal-run-live:not([hidden])");
-  for (let expectedStrikes = 1; expectedStrikes <= 3; expectedStrikes += 1) {
+  await page.waitForFunction(
+    () => document.querySelector("#signal-run-grid .signal-tile.is-target"),
+    null,
+    { timeout: 8_000 },
+  );
+  await page.locator("#signal-run-grid .signal-tile.is-target").click();
+  await page.waitForFunction(
+    () => Number((document.querySelector("#signal-run-score")?.textContent || "0").replace(/,/g, "")) > 0,
+    null,
+    { timeout: 2_000 },
+  );
+  await page.click("#signal-run-pause");
+  await page.waitForSelector("#signal-run-paused:not([hidden])");
+  const runsBeforeRestart = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed,
+  );
+  await page.click("#signal-run-restart");
+  await page.waitForSelector("#signal-run-live:not([hidden])");
+  await page.waitForFunction(
+    () => document.querySelector("#signal-run-score")?.textContent === "0",
+  );
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    runsBeforeRestart,
+    "starting over does not record an abandoned run",
+  );
+  for (let step = 0; step < 14; step += 1) {
+    if (!(await page.locator("#signal-run-result").isHidden())) break;
     await page.evaluate(() => {
       window.__pulseGridTestNow = (window.__pulseGridTestNow ?? Date.now()) + 3000;
     });
-    await page.waitForFunction(
-      (count) => {
-        if (!document.querySelector("#signal-run-result").hidden) return true;
-        const text = document.querySelector("#signal-run-strikes")?.textContent || "";
-        return Number.parseInt(text, 10) >= count;
-      },
-      expectedStrikes,
-      { timeout: 2_000 },
-    );
+    await page.waitForTimeout(120);
   }
   await page.waitForSelector("#signal-run-result:not([hidden])");
+  assert.ok(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    "death run was recorded",
+  );
   assert.equal(
     await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
     2,
@@ -190,18 +369,94 @@ try {
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, {
     timeout: 10_000,
   });
-  assert.equal(
+  assert.deepEqual(
     await page.evaluate(async () => {
-      const cache = await caches.open("pulse-grid-v2");
-      return Boolean(await cache.match("./assets/fonts/InstrumentSans[wdth,wght].woff2"));
+      const cache = await caches.open("pulse-grid-v4");
+      return {
+        font: Boolean(await cache.match("./assets/fonts/InstrumentSans[wdth,wght].woff2")),
+        fireShader: Boolean(await cache.match("./src/features/signal-run/fire-shader.js")),
+        music: Boolean(await cache.match("./Final_Combo_Run.mp3")),
+      };
     }),
-    true,
+    { font: true, fireShader: true, music: true },
   );
 
   await context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#signal-run-ready:not([hidden])");
   assert.equal(await page.locator("#game-ready-best").innerText(), bankedScore);
+  assert.deepEqual(issues, []);
+
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "pulseGrid.profile",
+      JSON.stringify({
+        credits: 0,
+        unlocks: ["grid", "halo", "prism", "metronome", "ledger"],
+        equipped: ["halo", "prism"],
+        streak: 0,
+        streakFreezes: 0,
+        lastPlayedDate: null,
+        onboardingDone: true,
+        soundEnabled: false,
+        hapticsEnabled: false,
+        shakeEnabled: false,
+        callsign: "NOVA",
+      }),
+    );
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#signal-run-ready:not([hidden])");
+  assert.equal(await page.locator("#game-main.is-halo").count(), 1);
+  assert.equal(await page.locator("#game-main.is-prism").count(), 1);
+
+  await page.click("#signal-run-practice");
+  await page.click("#signal-run-play");
+  await page.waitForSelector("#signal-run-live:not([hidden])");
+  assert.deepEqual(await page.evaluate(() => window.__pulseGridAudioCalls), []);
+  await page.click("#signal-run-pause");
+  await page.waitForSelector("#signal-run-paused:not([hidden])");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#signal-run-paused:not([hidden])");
+  await page.click("#signal-run-resume");
+  await page.waitForSelector("#signal-run-live:not([hidden])");
+  assert.equal(await page.locator("#signal-run-grid .signal-tile:focus").count(), 1);
+  for (let step = 0; step < 4; step += 1) {
+    await page.evaluate(() => {
+      window.__pulseGridTestNow = (window.__pulseGridTestNow ?? Date.now()) + 3000;
+    });
+    await page.waitForTimeout(120);
+  }
+  assert.match(await page.locator("#signal-run-strikes").innerText(), /^0 \/ 3$/);
+  await page.click("#signal-run-bank");
+  await page.waitForSelector("#signal-run-result:not([hidden])");
+  assert.match(await page.locator("#signal-run-result-kicker").innerText(), /practice/i);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#signal-run-ready:not([hidden])");
+  await page.click("#signal-run-mode-daily");
+  assert.equal(await page.locator("#signal-run-mode-daily").getAttribute("aria-pressed"), "true");
+  await page.click("#signal-run-play");
+  await page.waitForSelector("#signal-run-live:not([hidden])");
+  await page.waitForFunction(
+    () => document.querySelector("#signal-run-grid .signal-tile.is-target"),
+    null,
+    { timeout: 8_000 },
+  );
+  await page.click("#signal-run-grid .signal-tile.is-target");
+  await page.waitForFunction(
+    () => Number((document.querySelector("#signal-run-score")?.textContent || "0").replace(/,/g, "")) > 0,
+    null,
+    { timeout: 2_000 },
+  );
+  await page.click("#signal-run-bank");
+  await page.waitForSelector("#signal-run-result:not([hidden])");
+  assert.match(await page.locator("#signal-run-result-kicker").innerText(), /daily complete/i);
+  assert.match(await page.locator("#signal-run-callsign").innerText(), /NOVA/i);
+  await page.keyboard.press("r");
+  await page.waitForSelector("#signal-run-live:not([hidden])");
+  await page.click("#signal-run-bank");
+  await page.waitForSelector("#signal-run-result:not([hidden])");
   assert.deepEqual(issues, []);
 
   await context.close();

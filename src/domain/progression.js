@@ -1,9 +1,9 @@
 export const UNLOCKS = [
-  { id: "grid", name: "Grid", price: 0, kind: "skin" },
-  { id: "halo", name: "Halo", price: 250, kind: "skin" },
-  { id: "metronome", name: "Metronome", price: 450, kind: "audio" },
-  { id: "prism", name: "Prism", price: 650, kind: "effect" },
-  { id: "ledger", name: "Ledger", price: 900, kind: "effect" },
+  { id: "grid", name: "Grid", price: 0, kind: "skin", effect: "Base tile treatment" },
+  { id: "halo", name: "Halo", price: 250, kind: "skin", effect: "Ring on the live signal" },
+  { id: "metronome", name: "Metronome", price: 450, kind: "audio", effect: "Audible timing cue" },
+  { id: "prism", name: "Prism", price: 650, kind: "effect", effect: "Layered fever highlight" },
+  { id: "ledger", name: "Ledger", price: 900, kind: "effect", effect: "Live bank projection" },
 ];
 
 const DAY_MS = 86_400_000;
@@ -50,6 +50,30 @@ function mulberry32(seed) {
   };
 }
 
+export function createSeededRandom(seed) {
+  let state = (nonNegativeInt(seed) >>> 0) || 1;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  next.getState = () => state;
+  next.setState = (value) => {
+    state = (nonNegativeInt(value) >>> 0) || 1;
+  };
+  return next;
+}
+
+export function createGhostPath(seed, count = 30) {
+  const random = mulberry32((nonNegativeInt(seed) ^ 0x3c6ef372) >>> 0);
+  return Array.from({ length: Math.max(0, Math.min(count, 120)) }, (_, index) => ({
+    atMs: (index + 1) * 1000,
+    index: Math.floor(random() * 9),
+  }));
+}
+
 export function createDailySeed(now) {
   const dateKey = utcDateKey(now);
   const seed = hashString(dateKey);
@@ -83,10 +107,22 @@ export function ghostProgress(ghostPace, elapsedMs) {
   return previousHits + (currentHits - previousHits) * fraction;
 }
 
-export function calculateCredits({ score, deepestWave, feverTriggers } = {}) {
-  const waveBonus = 5 * nonNegativeInt(deepestWave);
-  const feverBonus = 3 * nonNegativeInt(feverTriggers);
-  return Math.min(250, Math.floor(nonNegativeInt(score) / 300) + waveBonus + feverBonus);
+export function calculateCredits({
+  score,
+  deepestWave,
+  feverTriggers,
+  bestCombo,
+  bonusDrops,
+  banked = true,
+} = {}) {
+  const waveBonus = 8 * nonNegativeInt(deepestWave);
+  const feverBonus = 5 * nonNegativeInt(feverTriggers);
+  const dropBonus = 4 * nonNegativeInt(bonusDrops);
+  const bankBonus = banked === false ? 0 : Math.min(80, 2 * nonNegativeInt(bestCombo));
+  return Math.min(
+    400,
+    Math.floor(nonNegativeInt(score) / 150) + waveBonus + feverBonus + dropBonus + bankBonus,
+  );
 }
 
 export function createEmptyStats() {
@@ -114,8 +150,7 @@ export function createEmptyProfile() {
     soundEnabled: true,
     hapticsEnabled: true,
     shakeEnabled: true,
-    reminderOptIn: false,
-    ghostPace: [],
+    callsign: "",
   };
 }
 
@@ -140,14 +175,6 @@ export function normalizeStats(value) {
   };
 }
 
-function normalizePace(value) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((entry) => isRecord(entry) && isFiniteNumber(entry.atMs) && isFiniteNumber(entry.hits))
-    .slice(0, 120)
-    .map((entry) => ({ atMs: nonNegativeInt(entry.atMs), hits: nonNegativeInt(entry.hits) }));
-}
-
 export function normalizeProfile(value) {
   if (!isRecord(value)) return createEmptyProfile();
   const unlocks = Array.isArray(value.unlocks)
@@ -167,8 +194,7 @@ export function normalizeProfile(value) {
     soundEnabled: value.soundEnabled !== false,
     hapticsEnabled: value.hapticsEnabled !== false,
     shakeEnabled: value.shakeEnabled !== false,
-    reminderOptIn: value.reminderOptIn === true,
-    ghostPace: normalizePace(value.ghostPace),
+    callsign: typeof value.callsign === "string" ? value.callsign.trim().slice(0, 14) : "",
   };
 }
 
@@ -203,31 +229,33 @@ export function recordRunResult(stats, summary, now) {
 export function applyRunToProgress({ stats, profile }, summary, now) {
   const result = recordRunResult(stats, summary, now);
   const safeProfile = normalizeProfile(profile);
-  const rawCredits = calculateCredits(summary);
-  const credits = summary?.banked === false ? Math.floor(rawCredits / 2) : rawCredits;
+  const banked = summary?.banked !== false;
+  const potentialCredits = calculateCredits({ ...summary, banked: true });
+  const credits = banked ? potentialCredits : Math.floor(potentialCredits / 3);
   const today = utcDateKey(now);
   let streak = safeProfile.streak;
   let streakFreezes = safeProfile.streakFreezes;
+  let streakAdvanced = false;
 
-  if (safeProfile.lastPlayedDate !== today) {
+  if (!banked) {
+    if (streakFreezes > 0 && safeProfile.streak > 0) {
+      streakFreezes -= 1;
+    } else {
+      streak = 1;
+    }
+  } else if (safeProfile.lastPlayedDate !== today) {
     if (safeProfile.lastPlayedDate === previousDateKey(now)) {
       streak += 1;
-    } else if (streakFreezes > 0) {
+      streakAdvanced = true;
+    } else if (streakFreezes > 0 && safeProfile.streak > 0) {
       streakFreezes -= 1;
     } else {
       streak = 1;
     }
   }
-  if (summary?.banked && streak > 0 && streak % 3 === 0) {
+  if (banked && streakAdvanced && streak > 0 && streak % 3 === 0) {
     streakFreezes = 1;
   }
-
-  const hitTimes = Array.isArray(summary?.hitTimes)
-    ? summary.hitTimes.filter(isFiniteNumber).slice(0, 120)
-    : [];
-  const ghostPace = hitTimes.length
-    ? hitTimes.map((atMs, index) => ({ atMs: nonNegativeInt(atMs), hits: index + 1 }))
-    : safeProfile.ghostPace;
 
   return {
     isRecord: result.isRecord,
@@ -240,7 +268,6 @@ export function applyRunToProgress({ stats, profile }, summary, now) {
       streak: Math.min(999, streak),
       streakFreezes,
       lastPlayedDate: today,
-      ghostPace,
     },
   };
 }
@@ -272,12 +299,38 @@ export function equipUnlock(profile, id, slot) {
   return { ok: true, profile: { ...safeProfile, equipped: [...new Set(equipped)].slice(0, 2) } };
 }
 
+const MASTERY_STEPS = [
+  { name: "New signal", score: 0 },
+  { name: "Steady", score: 250 },
+  { name: "Reader", score: 700 },
+  { name: "Pacer", score: 1500 },
+  { name: "Redline", score: 3000 },
+  { name: "Operator", score: 6000 },
+];
+
+export function masteryRank(stats) {
+  const safe = normalizeStats(stats);
+  const score = safe.bestScore ?? 0;
+  let name = MASTERY_STEPS[0].name;
+  for (const step of MASTERY_STEPS) {
+    if (score >= step.score) name = step.name;
+  }
+  return name;
+}
+
+export function nextMasteryHint(stats) {
+  const safe = normalizeStats(stats);
+  const score = safe.bestScore ?? 0;
+  const next = MASTERY_STEPS.find((step) => step.score > score);
+  return next ? `Next rank at ${formatNumber(next.score)} points.` : "All ranks reached.";
+}
+
 export function goalForStreak(streak) {
   const days = nonNegativeInt(streak);
   if (days === 0) return "Bank before three.";
-  if (days === 1) return "Return tomorrow.";
-  if (days === 2) return "Two in a row.";
-  return `${days} days. Keep the line.`;
+  if (days === 1) return "Bank, then return tomorrow.";
+  if (days === 2) return "Two banked days in a row.";
+  return `${days} banked days. At your pace.`;
 }
 
 export function formatNumber(value) {

@@ -1,8 +1,9 @@
-const CACHE_VERSION = "pulse-grid-v2";
+const CACHE_VERSION = "pulse-grid-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./Final_Combo_Run.mp3",
   "./app.js",
   "./manifest.webmanifest",
   "./assets/pulse-grid.svg",
@@ -11,6 +12,7 @@ const APP_SHELL = [
   "./src/domain/signal-run.js",
   "./src/domain/progression.js",
   "./src/features/signal-run/signal-run-controller.js",
+  "./src/features/signal-run/fire-shader.js",
   "./src/services/audio-service.js",
   "./src/services/haptics-service.js",
   "./src/services/reminder-service.js",

@@ -17,6 +17,7 @@ const APP_FILES = [
   "src/domain/progression.js",
   "src/data/game-repository.js",
   "src/features/signal-run/signal-run-controller.js",
+  "src/features/signal-run/fire-shader.js",
   "src/services/audio-service.js",
   "src/services/haptics-service.js",
   "src/services/reminder-service.js",

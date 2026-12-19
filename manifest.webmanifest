@@ -6,8 +6,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#BDEB98",
-  "theme_color": "#BDEB98",
+  "background_color": "#E8F4FF",
+  "theme_color": "#E8F4FF",
   "icons": [
     {
       "src": "assets/pulse-grid.svg",
