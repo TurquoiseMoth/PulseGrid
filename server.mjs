@@ -61,5 +61,5 @@ const server = createServer(async (request, response) => {
 
 const port = Number(process.env.PORT) || 8081;
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`Pulse Grid is running at http://127.0.0.1:${port}/\n`);
+  process.stdout.write(`Tap Dance is running at http://127.0.0.1:${port}/\n`);
 });

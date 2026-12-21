@@ -116,7 +116,7 @@ try {
 
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#signal-run-ready:not([hidden])");
-  assert.equal(await page.title(), "Pulse Grid");
+  assert.equal(await page.title(), "Tap Dance");
   assert.equal(await page.locator("#signal-run-grid .signal-tile").count(), 9);
   assert.equal(await page.locator("#signal-run-sound").isChecked(), true);
   assert.doesNotMatch(await page.locator("body").innerText(), /45-second|NextMove|Nice run/i);
@@ -200,22 +200,25 @@ try {
   assert.ok(arcadeStyles.tileSizeDelta <= 1, "Target tile keeps the same size as idle tiles");
   assert.ok(arcadeStyles.centerOffset <= 1, "Live grid is centered in the viewport");
   await page.locator("#signal-run-grid .signal-tile.is-target").click();
-  await page.waitForFunction(
+  const hitEffects = await page.waitForFunction(
     () => {
+      const grid = document.querySelector("#signal-run-grid");
+      const tile = grid.querySelector(".signal-tile.is-hit");
       const value = document.querySelector("#signal-run-score")?.textContent;
-      return value && Number(value.replace(/,/g, "")) > 0;
+      if (!tile || !value || Number(value.replace(/,/g, "")) <= 0) return false;
+      return {
+        pops: grid.querySelectorAll(".score-pop").length,
+        sparks: grid.querySelectorAll(".spark").length,
+        transform: getComputedStyle(tile).transform,
+      };
     },
     null,
     { timeout: 2_000 },
   );
-  assert.ok((await page.locator("#signal-run-grid .score-pop").count()) > 0);
-  assert.ok((await page.locator("#signal-run-grid .spark").count()) >= 6);
-  assert.equal(
-    await page.locator("#signal-run-grid .signal-tile.is-hit").evaluate(
-      (tile) => getComputedStyle(tile).transform,
-    ),
-    "none",
-  );
+  const effects = await hitEffects.jsonValue();
+  assert.ok(effects.pops > 0);
+  assert.ok(effects.sparks >= 6);
+  assert.equal(effects.transform, "none");
   const pointerScore = Number(
     (await page.locator("#signal-run-score").innerText()).replace(/,/g, ""),
   );
@@ -299,7 +302,7 @@ try {
     await page.locator("#signal-run-result").evaluate((result) => result.classList.contains("is-bank")),
     true,
   );
-  assert.match(await page.locator("#signal-run-result-title").innerText(), /^Banked /);
+  assert.equal(await page.locator("#signal-run-result-title").innerText(), "Banked");
   assert.ok(Number(bankedScore.replace(/,/g, "")) > 0);
   assert.match(await page.locator("#signal-run-grade-breakdown").innerText(), /Perfect/);
   assert.match(await page.locator("#signal-run-credit-breakdown").innerText(), /bank would pay/);
@@ -371,7 +374,7 @@ try {
   });
   assert.deepEqual(
     await page.evaluate(async () => {
-      const cache = await caches.open("pulse-grid-v4");
+      const cache = await caches.open("tap-dance-v1");
       return {
         font: Boolean(await cache.match("./assets/fonts/InstrumentSans[wdth,wght].woff2")),
         fireShader: Boolean(await cache.match("./src/features/signal-run/fire-shader.js")),
@@ -460,7 +463,7 @@ try {
   assert.deepEqual(issues, []);
 
   await context.close();
-  process.stdout.write("Pulse Grid end-to-end checks passed.\n");
+  process.stdout.write("Tap Dance end-to-end checks passed.\n");
 } finally {
   if (browser) await browser.close();
   await new Promise((resolve) => server.close(resolve));

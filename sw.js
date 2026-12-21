@@ -1,4 +1,4 @@
-const CACHE_VERSION = "pulse-grid-v4";
+const CACHE_VERSION = "tap-dance-v1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,7 +6,7 @@ const APP_SHELL = [
   "./Final_Combo_Run.mp3",
   "./app.js",
   "./manifest.webmanifest",
-  "./assets/pulse-grid.svg",
+  "./assets/tap-dance.svg",
   "./assets/fonts/InstrumentSans[wdth,wght].woff2",
   "./src/data/game-repository.js",
   "./src/domain/signal-run.js",

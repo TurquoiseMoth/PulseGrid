@@ -1,9 +1,9 @@
 {
-  "name": "pulse-grid",
+  "name": "tap-dance",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "An offline reflex-survival game. Tap the pulse. Bank before three.",
+  "description": "An offline reflex game. Tap the lit tile. Bank before three.",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test \"tests/unit/*.test.js\"",

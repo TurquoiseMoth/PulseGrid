@@ -1,6 +1,5 @@
 import { normalizePausedRound } from "../domain/signal-run.js";
 import {
-  createEmptyProfile,
   createEmptyStats,
   normalizeProfile,
   normalizeStats,
@@ -16,7 +15,7 @@ function readStoredValue(key) {
   try {
     serialized = window.localStorage.getItem(key);
   } catch (error) {
-    throw new Error("Pulse Grid could not read this browser's local storage.", {
+    throw new Error("Tap Dance could not read this browser's local storage.", {
       cause: error,
     });
   }
@@ -24,7 +23,7 @@ function readStoredValue(key) {
   try {
     return JSON.parse(serialized);
   } catch (error) {
-    throw new Error(`Saved Pulse Grid data for "${key}" is unreadable.`, {
+    throw new Error(`Saved Tap Dance data for "${key}" is unreadable.`, {
       cause: error,
     });
   }
@@ -38,7 +37,7 @@ function writeStoredValue(key, value) {
       window.localStorage.setItem(key, JSON.stringify(value));
     }
   } catch (error) {
-    throw new Error("Pulse Grid could not save data in this browser.", {
+    throw new Error("Tap Dance could not save data in this browser.", {
       cause: error,
     });
   }
@@ -75,7 +74,7 @@ export async function saveSignalRunProfile(profile) {
 
 export async function saveSignalRunSession(snapshot) {
   if (!normalizePausedRound(snapshot)) {
-    throw new Error("The paused Pulse Grid session is invalid and was not saved.");
+    throw new Error("The paused Tap Dance session is invalid and was not saved.");
   }
   writeStoredValue(SESSION_KEY, snapshot);
 }

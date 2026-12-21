@@ -300,7 +300,7 @@ export function equipUnlock(profile, id, slot) {
 }
 
 const MASTERY_STEPS = [
-  { name: "New signal", score: 0 },
+  { name: "New player", score: 0 },
   { name: "Steady", score: 250 },
   { name: "Reader", score: 700 },
   { name: "Pacer", score: 1500 },
@@ -330,7 +330,7 @@ export function goalForStreak(streak) {
   if (days === 0) return "Bank before three.";
   if (days === 1) return "Bank, then return tomorrow.";
   if (days === 2) return "Two banked days in a row.";
-  return `${days} banked days. At your pace.`;
+  return `${days} days in a row.`;
 }
 
 export function formatNumber(value) {

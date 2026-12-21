@@ -27,7 +27,7 @@ window.addEventListener("pagehide", () => controller.pauseOnHidden());
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch((error) => {
     showStorageError(
-      error?.message || "Pulse Grid offline support could not be enabled.",
+      error?.message || "Tap Dance offline support could not be enabled.",
     );
   });
 }

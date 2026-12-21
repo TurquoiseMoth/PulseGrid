@@ -338,7 +338,7 @@ test("drops add credits and mastery steps stay reachable", () => {
     banked: true,
   };
   assert.equal(calculateCredits({ ...base, bonusDrops: 2 }) - calculateCredits(base), 8);
-  assert.equal(masteryRank(createEmptyStats()), "New signal");
+  assert.equal(masteryRank(createEmptyStats()), "New player");
   assert.equal(masteryRank({ ...createEmptyStats(), bestScore: 800 }), "Reader");
   assert.match(nextMasteryHint({ ...createEmptyStats(), bestScore: 800 }), /1,500/);
   assert.equal(normalizeProfile({ ...createEmptyProfile(), callsign: "  NOVA  " }).callsign, "NOVA");
@@ -506,7 +506,7 @@ test("unlocks can be bought and equipped into two slots", () => {
 test("reminder file and haptics patterns use terse local content", () => {
   const ics = buildIcs({ seedKey: "7F2A", now: Date.UTC(2026, 0, 1) });
   assert.equal(dailyIcsDate(Date.UTC(2026, 0, 1)), "20260102");
-  assert.ok(ics.includes("Grid 7F2A"));
+  assert.ok(ics.includes("Run 7F2A"));
   assert.ok(ics.includes("RRULE:FREQ=DAILY"));
   assert.deepEqual(HAPTIC_PATTERNS.hit, 12);
   assert.deepEqual(HAPTIC_PATTERNS.fever, [30, 40, 30, 40, 90]);

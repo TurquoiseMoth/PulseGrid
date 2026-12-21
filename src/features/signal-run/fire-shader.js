@@ -51,14 +51,9 @@ void main() {
   float edgeFade = 1.0 - smoothstep(0.55, 1.0, edge);
   float pulse = 0.94 + 0.06 * sin(t * 2.5 + uv.x * 9.0);
   vec3 lime = vec3(0.85, 0.94, 0.0);
-  vec3 gold = vec3(1.0, 0.82, 0.25);
-  vec3 coral = vec3(1.0, 0.30, 0.35);
-  vec3 cyan = vec3(0.16, 0.84, 1.0);
-  vec3 violet = vec3(0.49, 0.36, 1.0);
-  vec3 warm = mix(lime, gold, smoothstep(0.05, 0.75, uv.y));
-  warm = mix(warm, coral, smoothstep(0.68, 1.0, uv.y) * 0.55);
-  vec3 prism = mix(cyan, violet, smoothstep(0.05, 0.95, uv.y));
-  vec3 color = mix(warm, prism, u_fever * 0.85);
+  vec3 deepLime = vec3(0.55, 0.72, 0.0);
+  vec3 base = mix(lime, deepLime, smoothstep(0.0, 1.0, uv.y));
+  vec3 color = mix(base, lime, u_fever * 0.7);
   gl_FragColor = vec4(color, body * u_intensity * edgeFade * pulse);
 }
 `;

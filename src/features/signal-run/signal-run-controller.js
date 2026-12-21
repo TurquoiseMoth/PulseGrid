@@ -11,7 +11,6 @@ import {
   SIGNAL_RUN_DAILY_TARGETS,
   SIGNAL_RUN_DROP_POINTS,
   SIGNAL_RUN_HEAT_MAX,
-  SIGNAL_RUN_LEAD_IN_MS,
 } from "../../domain/signal-run.js";
 import {
   applyRunToProgress,
@@ -65,6 +64,7 @@ export function createSignalRunController({
   random = Math.random,
 } = {}) {
   const elements = {
+    panel: element("signal-run-panel"),
     main: element("game-main"),
     layout: element("game-layout"),
     ready: element("signal-run-ready"),
@@ -246,10 +246,6 @@ export function createSignalRunController({
     return result;
   }
 
-  function currentGhostPace() {
-    return ghostPaceCurve;
-  }
-
   function callsignLabel() {
     return profile.callsign || "Anonymous";
   }
@@ -276,6 +272,7 @@ export function createSignalRunController({
     elements.result.hidden = phase !== "result";
     elements.main.classList.toggle("is-stage", phase === "live");
     elements.layout.classList.toggle("is-live", phase === "live");
+    elements.panel.classList.toggle("is-focused", phase === "live" || phase === "result");
     if (phase === "live" && profile.soundEnabled) startBackgroundMusic();
     else stopBackgroundMusic();
   }
@@ -304,7 +301,7 @@ export function createSignalRunController({
     elements.dailyStreak.textContent = `${profile.streak} days · ${profile.streakFreezes} freezes`;
     elements.readyGoal.textContent = goalForStreak(profile.streak);
     elements.readyCredits.textContent = formatNumber(profile.credits);
-    elements.readyGhost.textContent = `Daily pace · ${Math.floor(ghostProgress(currentGhostPace(), 60_000))} hits in 60s`;
+    elements.readyGhost.textContent = `Daily pace · ${Math.floor(ghostProgress(ghostPaceCurve, 60_000))} hits in 60s`;
   }
 
   function renderShop() {
@@ -420,13 +417,13 @@ export function createSignalRunController({
     if (round.feverRemainingMs > 0) {
       elements.fever.hidden = false;
       elements.fever.classList.add("is-fever");
-      elements.fever.textContent = `Prism ×2 · ${(round.feverRemainingMs / 1000).toFixed(1)}s`;
+      elements.fever.textContent = `2× · ${(round.feverRemainingMs / 1000).toFixed(1)}s`;
     } else {
       elements.fever.hidden = true;
       elements.fever.classList.remove("is-fever");
     }
     elements.main.classList.toggle("is-fever", round.feverRemainingMs > 0);
-    elements.ghostPace.textContent = `Ghost ${Math.floor(ghostProgress(currentGhostPace(), now() - round.startedAt))}`;
+    elements.ghostPace.textContent = `Ghost ${Math.floor(ghostProgress(ghostPaceCurve, now() - round.startedAt))}`;
     const projected = calculateCredits({ ...runSummary(round), banked: true });
     elements.ledger.textContent = `Bank now: ${formatNumber(projected)} credits`;
     elements.ledger.hidden = !hasUnlock("ledger");
@@ -535,15 +532,15 @@ export function createSignalRunController({
       elements.tip.hidden = true;
       return;
     }
-    if (round.hits === 0) showTip("tap", "Tap the pulse");
+    if (round.hits === 0) showTip("tap", "Tap the lit tile");
     if (round.chargedIndex !== null && round.chargedIndex === round.targetIndex) {
       showTip("charged", "Lime pays 3×.");
     }
-    if (round.trapIndex !== null) showTip("trap", "Black X costs a strike.");
+    if (round.trapIndex !== null) showTip("trap", "A trap costs a strike.");
     if (round.chainStage === 1) showTip("chain", "Tap the same tile twice.");
     if (round.faults > 0) showTip("fault", "Three faults cost a strike.");
-    if (round.heat >= 80) showTip("heat", "Full heat opens Prism.");
-    if (round.combo >= 5) showTip("bank", "Bank anytime. Death pays less.");
+    if (round.heat >= 80) showTip("heat", "Full heat doubles points.");
+    if (round.combo >= 5) showTip("bank", "Bank anytime to keep credits.");
   }
 
   function updateFire() {
@@ -682,15 +679,11 @@ export function createSignalRunController({
     }
   }
 
-  function resultCopy(summary) {
-    if (mode === "practice") return `Practice · ${summary.hits} hits`;
-    if (mode === "daily" && summary.banked) return `Daily complete · ${formatNumber(summary.score)}`;
-    const elapsedMs = round ? Math.max(1, now() - round.startedAt) : 60_000;
-    const ghostHits = Math.floor(ghostProgress(currentGhostPace(), elapsedMs));
-    if (summary.banked) return `Banked ${formatNumber(summary.score)}`;
-    const difference = summary.hits - ghostHits;
-    if (difference >= 0) return `Three strikes · +${difference} vs ghost`;
-    return `Three strikes · ${difference} vs ghost`;
+  function resultCopy(banked) {
+    if (mode === "practice") return "Practice";
+    if (mode === "daily" && banked) return "Daily complete";
+    if (banked) return "Banked";
+    return "Three strikes";
   }
 
   function setResultTheme(summary, isRecord = false) {
@@ -707,7 +700,7 @@ export function createSignalRunController({
 
   function renderBreakdown(summary, credits) {
     elements.gradeBreakdown.textContent = `Perfect ${summary.perfectCount} · Good ${summary.goodCount} · Late ${summary.lateCount}`;
-    elements.bonusBreakdown.textContent = `Limes ${summary.chargedHits} · Chains ${chainCountForHits(summary.hits)} · Prism ${summary.feverTriggers} · Drops ${summary.bonusDrops}`;
+    elements.bonusBreakdown.textContent = `3× tiles ${summary.chargedHits} · Chains ${chainCountForHits(summary.hits)} · 2× ${summary.feverTriggers} · Drops ${summary.bonusDrops}`;
     const potential = calculateCredits({ ...summary, banked: true });
     elements.creditBreakdown.textContent = `Credits ${formatNumber(credits)} · bank would pay ${formatNumber(potential)}`;
   }
@@ -727,7 +720,7 @@ export function createSignalRunController({
         reportError(error, "Onboarding progress could not be saved."),
       );
       elements.resultKicker.textContent = "Practice";
-      elements.resultTitle.textContent = resultCopy(summary);
+      elements.resultTitle.textContent = resultCopy(false);
       elements.finalScore.textContent = formatNumber(summary.score);
       elements.finalWave.textContent = String(summary.deepestWave);
       elements.finalCombo.textContent = String(summary.bestCombo);
@@ -735,7 +728,7 @@ export function createSignalRunController({
       elements.finalCredits.textContent = "—";
       elements.record.hidden = true;
       setResultTheme(summary);
-      elements.resultCallsign.textContent = `Played as ${callsignLabel()}`;
+      elements.resultCallsign.textContent = callsignLabel();
       elements.nextGoal.textContent = "Bank before three.";
       elements.nextHook.textContent = nextMasteryHint(stats);
       renderBreakdown(summary, 0);
@@ -750,8 +743,8 @@ export function createSignalRunController({
     profile = progress.profile;
     phase = "result";
     elements.resultKicker.textContent = mode === "daily" && summary.banked ? "Daily complete" : summary.banked ? "Banked" : "Run ended";
-    elements.resultTitle.textContent = resultCopy(summary);
-    elements.resultCallsign.textContent = `Played as ${callsignLabel()}`;
+    elements.resultTitle.textContent = resultCopy(summary.banked);
+    elements.resultCallsign.textContent = callsignLabel();
     elements.finalScore.textContent = formatNumber(summary.score);
     elements.finalWave.textContent = String(summary.deepestWave);
     elements.finalCombo.textContent = String(summary.bestCombo);
@@ -778,7 +771,7 @@ export function createSignalRunController({
         clearSignalRunSession(),
       ]);
     } catch (error) {
-      reportError(error, "The Pulse Grid result could not be saved.");
+      reportError(error, "The Tap Dance result could not be saved.");
     }
   }
 
@@ -865,7 +858,7 @@ export function createSignalRunController({
     try {
       await clearSignalRunSession();
     } catch (error) {
-      reportError(error, "The previous Pulse Grid session could not be cleared.");
+      reportError(error, "The previous Tap Dance session could not be cleared.");
     } finally {
       pendingActions -= 1;
     }
@@ -889,7 +882,7 @@ export function createSignalRunController({
       await saveSignalRunSession(snapshot);
       announce("Paused.");
     } catch (error) {
-      reportError(error, "The paused Pulse Grid session could not be saved.");
+      reportError(error, "The paused Tap Dance session could not be saved.");
     } finally {
       pendingActions -= 1;
     }
@@ -931,7 +924,7 @@ export function createSignalRunController({
       announce("Resumed.");
       scheduleTick();
     } catch (error) {
-      reportError(error, "The paused Pulse Grid session could not be resumed.");
+      reportError(error, "The paused Tap Dance session could not be resumed.");
     } finally {
       pendingActions -= 1;
     }
@@ -948,7 +941,7 @@ export function createSignalRunController({
   }
 
   function announceTapResult(result, index) {
-    if (result.feverStarted) announce("Prism.");
+    if (result.feverStarted) announce("Double points.");
     else if (result.bonus) announce(`Drop +${SIGNAL_RUN_DROP_POINTS}`);
     else if (result.outcome === "chain") announce(`Chain +${result.points}`);
     else if (result.outcome === "hit") {
@@ -1045,7 +1038,7 @@ export function createSignalRunController({
     try {
       await saveSignalRunProfile(profile);
     } catch (error) {
-      reportError(error, "Pulse Grid settings could not be saved.");
+      reportError(error, "Tap Dance settings could not be saved.");
     }
   }
 
@@ -1079,7 +1072,7 @@ export function createSignalRunController({
 
   async function handleCopyCard() {
     if (!lastSummary) return;
-    const card = `${callsignLabel()} · ${resultCopy(lastSummary)} · ${formatNumber(lastSummary.score)} points · ${masteryRank(stats)} · Grid ${daily.key}`;
+    const card = `${callsignLabel()} · ${resultCopy(lastSummary.banked)} · ${formatNumber(lastSummary.score)} points · ${masteryRank(stats)} · Grid ${daily.key}`;
     try {
       if (!navigator.clipboard) throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(card);
@@ -1105,7 +1098,7 @@ export function createSignalRunController({
       const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "pulse-grid-data.json";
+      link.download = "tap-dance-data.json";
       link.hidden = true;
       document.body.append(link);
       link.click();
@@ -1118,7 +1111,7 @@ export function createSignalRunController({
   }
 
   async function handleDelete() {
-    if (typeof window.confirm === "function" && !window.confirm("Delete local Pulse Grid data?")) return;
+    if (typeof window.confirm === "function" && !window.confirm("Delete local Tap Dance data?")) return;
     try {
       await clearAllSignalRunData();
       stats = createEmptyStats();
@@ -1206,7 +1199,7 @@ export function createSignalRunController({
           helpOpen = true;
         }
       } catch (error) {
-        reportError(error, "Pulse Grid data could not be loaded.");
+        reportError(error, "Tap Dance data could not be loaded.");
       }
       if (!runRandom) runRandom = makeRandom();
       fireGauge = createFireGauge({ canvas: elements.heatFire });

@@ -33,6 +33,7 @@ const BANNED = [
   { label: "timer copy", pattern: /45[- ]second|Play 45|NextMove|Time left|countdown/i },
   { label: "Atkinson", pattern: /Atkinson/i },
   { label: "round timer constant", pattern: /SIGNAL_RUN_ROUND_MS|remainingRoundMs|signal-run-countdown|signal-run-time\b/i },
+  { label: "old brand", pattern: /Pulse Grid|pulse-grid/i },
 ];
 
 test("app files contain no slop tokens or timer remnants", () => {
@@ -46,13 +47,22 @@ test("app files contain no slop tokens or timer remnants", () => {
   }
 });
 
-test("motion is authored with exactly one allowlisted fever gradient", () => {
+test("visuals stay flat and use exactly three type tiers", () => {
   const css = readFileSync(path.join(ROOT, "styles.css"), "utf8");
-  const gradients = css.match(/linear-gradient\(/g) || [];
-  assert.equal(gradients.length, 1);
-  assert.ok(css.includes("--fever-gradient:"));
+  assert.equal(/linear-gradient\(|radial-gradient\(/i.test(css), false);
+  for (const token of ["--font-big", "--font-medium", "--font-small"]) {
+    assert.ok(css.includes(`${token}:`), `${token} is missing`);
+  }
+  assert.equal(css.includes("text-shadow"), false);
   assert.ok(css.includes('font-family: "Instrument Sans"'));
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)"));
+});
+
+test("visible brand is Tap Dance", () => {
+  const html = readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes("<title>Tap Dance</title>"));
+  assert.ok(html.includes('href="assets/tap-dance.svg"'));
+  assert.equal(html.includes("Pulse Grid"), false);
 });
 
 test("CSP allows local font and blob downloads without inline code", () => {

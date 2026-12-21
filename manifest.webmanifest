@@ -1,16 +1,16 @@
 {
-  "name": "Pulse Grid",
-  "short_name": "Pulse Grid",
-  "description": "Tap the pulse. Bank before three.",
+  "name": "Tap Dance",
+  "short_name": "Tap Dance",
+  "description": "Tap the lit tile. Bank before three.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#E8F4FF",
-  "theme_color": "#E8F4FF",
+  "background_color": "#eef3f8",
+  "theme_color": "#eef3f8",
   "icons": [
     {
-      "src": "assets/pulse-grid.svg",
+      "src": "assets/tap-dance.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

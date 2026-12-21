@@ -88,7 +88,7 @@ export function startBackgroundMusic() {
     if (hasAudioGraph) connectMusic();
   } catch (error) {
     musicWanted = false;
-    console.error("Pulse Grid audio could not be initialized.", error);
+    console.error("Tap Dance audio could not be initialized.", error);
     return;
   }
 
@@ -99,7 +99,7 @@ export function startBackgroundMusic() {
     playback = musicElement.play();
   } catch (error) {
     musicWanted = false;
-    console.error("Pulse Grid background music could not be played.", error);
+    console.error("Tap Dance background music could not be played.", error);
     return;
   }
 
@@ -112,7 +112,7 @@ export function startBackgroundMusic() {
     .catch((error) => {
       if (generation !== musicGeneration) return;
       musicWanted = false;
-      console.error("Pulse Grid background music could not be played.", error);
+      console.error("Tap Dance background music could not be played.", error);
     });
 }
 
