@@ -160,8 +160,7 @@ export function createSignalRunController({
     shopCredits: element("shop-credits"),
     shopList: element("shop-list"),
     shopSynergy: element("shop-synergy"),
-    slot0: element("shop-equipped-0"),
-    slot1: element("shop-equipped-1"),
+    shopLoadout: element("shop-loadout"),
     sound: element("signal-run-sound"),
     haptics: element("signal-run-haptics"),
     shake: element("signal-run-shake"),
@@ -169,13 +168,23 @@ export function createSignalRunController({
   };
   const tiles = [...elements.grid.querySelectorAll("[data-tile-index]")];
 
-  function focusTile(index) {
+  function focusTile(index, { scroll = false } = {}) {
     const tile = tiles[index];
     if (!tile) return;
     tiles.forEach((candidate, candidateIndex) => {
       candidate.tabIndex = candidateIndex === index ? 0 : -1;
     });
-    tile.focus();
+    try {
+      tile.focus({ preventScroll: true });
+    } catch {
+      tile.focus();
+    }
+    if (scroll) {
+      const target = elements.grid || tile;
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "center", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+      }
+    }
   }
 
   let phase = "ready";
@@ -338,33 +347,45 @@ export function createSignalRunController({
 
   function renderShop() {
     elements.shopCredits.textContent = formatNumber(profile.credits);
-    elements.slot0.textContent = UNLOCKS.find((item) => item.id === profile.equipped[0])?.name || "None";
-    elements.slot1.textContent = UNLOCKS.find((item) => item.id === profile.equipped[1])?.name || "None";
+    const activeMods = profile.equipped.filter((id) => id !== "grid");
+    if (elements.shopLoadout) {
+      elements.shopLoadout.textContent = activeMods.length ? `${activeMods.length} mod${activeMods.length === 1 ? "" : "s"} active` : "No mods active";
+    }
     elements.shopList.replaceChildren();
     for (const unlock of UNLOCKS) {
       const owned = profile.unlocks.includes(unlock.id);
       const equipped = profile.equipped.includes(unlock.id);
       const row = document.createElement("div");
-      row.className = justBoughtId === unlock.id ? "shop-item is-just-bought" : "shop-item";
+      row.className = `shop-item${justBoughtId === unlock.id ? " is-just-bought" : ""}${equipped ? " is-equipped" : ""}${!owned && profile.credits >= unlock.price ? " is-affordable" : ""}`;
+      const meta = document.createElement("div");
+      meta.className = "shop-item-meta";
       const name = document.createElement("span");
-      name.textContent = unlock.role && unlock.role !== "Base" ? `${unlock.name} (${unlock.role})` : unlock.name;
-      name.title = unlock.effect;
+      name.className = "shop-item-name";
+      name.textContent = unlock.name;
+      const effect = document.createElement("span");
+      effect.className = "shop-item-effect";
+      effect.textContent = unlock.effect;
+      meta.append(name, effect);
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.unlockId = unlock.id;
       button.dataset.action = owned ? "equip" : "buy";
-      button.textContent = equipped ? "Equipped" : owned ? "Equip" : String(unlock.price);
-      button.disabled = equipped || (!owned && profile.credits < unlock.price);
+      button.textContent = equipped ? "Active" : owned ? "Equip" : `Buy ${unlock.price}`;
+      button.disabled = !owned && profile.credits < unlock.price;
       button.title = unlock.effect;
       button.setAttribute(
         "aria-label",
-        `${unlock.name}: ${equipped ? "equipped" : owned ? "equip" : `${unlock.price} credits`}. ${unlock.effect}`,
+        `${unlock.name}: ${equipped ? "active, press to unequip" : owned ? "equip" : `buy for ${unlock.price} credits`}. ${unlock.effect}`,
       );
-      row.append(name, button);
+      row.append(meta, button);
       elements.shopList.append(row);
     }
-    const activeMods = profile.equipped.filter((id) => id !== "grid");
-    elements.shopSynergy.hidden = activeMods.length < 2;
+    const bonusPct = activeMods.length * 4;
+    elements.shopSynergy.hidden = activeMods.length === 0;
+    elements.shopSynergy.textContent =
+      activeMods.length > 0
+        ? `Loadout bonus: +${bonusPct}% banked credits (${activeMods.length} mod${activeMods.length === 1 ? "" : "s"})`
+        : "";
     const canBuyAny = UNLOCKS.some(
       (unlock) => unlock.price > 0 && !profile.unlocks.includes(unlock.id) && profile.credits >= unlock.price,
     );
@@ -461,9 +482,10 @@ export function createSignalRunController({
     elements.ghostPace.hidden = mode !== "daily";
     elements.ghostPace.textContent = `Ghost ${Math.floor(ghostProgress(ghostPaceCurve, monotonicNow() - round.startedAt))}`;
     const summaryNow = runSummary(round);
+    const activeModCount = profile.equipped.filter((id) => id !== "grid").length;
     const ledgerActive =
       hasUnlock("ledger") && (summaryNow.strikes === 0 || summaryNow.bestCombo >= 10);
-    const synergyActive = profile.equipped.filter((id) => id !== "grid").length >= 2;
+    const synergyActive = activeModCount >= 2;
     const dailyFirstBank = profile.lastBankedDate !== daily.dateKey;
     const projected =
       mode === "practice"
@@ -474,6 +496,7 @@ export function createSignalRunController({
             ledgerActive,
             synergyActive,
             dailyFirstBank,
+            loadoutModCount: activeModCount,
           });
     if (elements.bankLabel) {
       elements.bankLabel.textContent =
@@ -657,6 +680,11 @@ export function createSignalRunController({
     renderGrid();
     renderTips();
     updateFire();
+    if (phase === "live" && elements.grid && typeof elements.grid.scrollIntoView === "function") {
+      window.requestAnimationFrame(() => {
+        elements.grid.scrollIntoView({ block: "center", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+      });
+    }
   }
 
   function renderLive() {
@@ -737,7 +765,14 @@ export function createSignalRunController({
       tile.append(near);
       window.setTimeout(() => near.remove(), 540);
     }
-    const sparkCount = hasUnlock("surge") && result.cause === "perfect" ? 10 : 6;
+    const surgeOnPerfect = hasUnlock("surge") && result.cause === "perfect";
+    const sparkCount = surgeOnPerfect ? 10 : 6;
+    if (surgeOnPerfect) {
+      const wave = document.createElement("span");
+      wave.className = "shockwave";
+      tile.append(wave);
+      window.setTimeout(() => wave.remove(), 460);
+    }
     for (let spark = 0; spark < sparkCount; spark += 1) {
       const dot = document.createElement("i");
       dot.className = `spark spark-${spark}`;
@@ -830,7 +865,11 @@ export function createSignalRunController({
       const chips = [];
       if (progress?.bonusBreakdown?.dailyBonus > 0) chips.push(`+${progress.bonusBreakdown.dailyBonus} Daily First-Bank`);
       if (progress?.bonusBreakdown?.ledgerBonus > 0) chips.push(`+${progress.bonusBreakdown.ledgerBonus} Ledger (+25%)`);
-      if (progress?.bonusBreakdown?.synergyBonus > 0) chips.push(`+${progress.bonusBreakdown.synergyBonus} 2-Mod Synergy`);
+      if (progress?.bonusBreakdown?.synergyBonus > 0) {
+        const modCount = progress.bonusBreakdown.loadoutModCount || 0;
+        const pct = modCount > 0 ? modCount * 4 : 5;
+        chips.push(`+${progress.bonusBreakdown.synergyBonus} Loadout (${modCount || 2} mod${(modCount || 2) === 1 ? "" : "s"}, +${pct}%)`);
+      }
       if (summary?.banked && progress && progress.credits > 0) {
         const lostOnWipe = Math.floor(calculateCredits({ ...summary, banked: true }) / 3);
         const saved = Math.max(0, progress.credits - lostOnWipe);
@@ -1032,7 +1071,7 @@ export function createSignalRunController({
     );
     if (profile.soundEnabled) void prepareAudio();
     render();
-    focusTile(0);
+    focusTile(0, { scroll: true });
     announce(mode === "practice" ? "Practice. Get ready." : isFirstRun ? "Warm-up. Get ready." : "Get ready.");
     try {
       await clearSignalRunSession();
@@ -1100,7 +1139,7 @@ export function createSignalRunController({
       lastTrapIndex = round.trapIndex;
       if (profile.soundEnabled) void prepareAudio();
       render();
-      focusTile(round.targetIndex >= 0 ? round.targetIndex : 0);
+      focusTile(round.targetIndex >= 0 ? round.targetIndex : 0, { scroll: true });
       announce("Resumed.");
       scheduleTick();
     } catch (error) {
@@ -1239,7 +1278,7 @@ export function createSignalRunController({
       justBoughtId = id;
       if (profile.soundEnabled) playCue("unlock");
       vibrate("fever", profile.hapticsEnabled);
-      await updateProfile(result.profile, "Unlocked.");
+      await updateProfile(result.profile, `${UNLOCKS.find((u) => u.id === id)?.name || "Mod"} unlocked and active.`);
       window.setTimeout(() => {
         if (justBoughtId === id) {
           justBoughtId = null;
@@ -1248,9 +1287,10 @@ export function createSignalRunController({
       }, 900);
       return;
     }
-    const slot = profile.equipped.includes(id) ? 0 : profile.equipped.length < 2 ? profile.equipped.length : 0;
-    const result = equipUnlock(profile, id, slot);
-    await updateProfile(result.profile, "Equipped.");
+    const willEquip = !profile.equipped.includes(id);
+    const result = equipUnlock(profile, id);
+    const name = UNLOCKS.find((u) => u.id === id)?.name || "Mod";
+    await updateProfile(result.profile, willEquip ? `${name} equipped.` : `${name} unequipped.`);
   }
 
   function handleHelp() {

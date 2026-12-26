@@ -495,16 +495,31 @@ test("streak freezes are not re-awarded by same-day repeat banks", () => {
   assert.equal(repeatBank.profile.streakFreezes, 0);
 });
 
-test("unlocks can be bought and equipped into two slots", () => {
+test("unlocks can be bought and equipped freely with no slot cap", () => {
   const bought = purchaseUnlock({ ...createEmptyProfile(), credits: 250 }, "halo");
   assert.equal(bought.ok, true);
   assert.equal(bought.profile.credits, 0);
   assert.ok(bought.profile.unlocks.includes("halo"));
   assert.ok(bought.profile.equipped.includes("halo"));
-  const equipped = equipUnlock(bought.profile, "halo", 1);
-  assert.equal(equipped.ok, true);
-  assert.equal(equipped.profile.equipped[1], "halo");
-  assert.equal(normalizeProfile({ soundEnabled: false }).soundEnabled, false);
+  const unequipped = equipUnlock(bought.profile, "halo");
+  assert.equal(unequipped.ok, true);
+  assert.equal(unequipped.profile.equipped.includes("halo"), false);
+  const reequipped = equipUnlock(unequipped.profile, "halo");
+  assert.equal(reequipped.ok, true);
+  assert.ok(reequipped.profile.equipped.includes("halo"));
+
+  const allModIds = UNLOCKS.filter((u) => u.id !== "grid").map((u) => u.id);
+  const stocked = {
+    ...createEmptyProfile(),
+    credits: 10_000,
+    unlocks: UNLOCKS.map((u) => u.id),
+    equipped: ["grid"],
+  };
+  let loadout = stocked;
+  for (const id of allModIds) loadout = equipUnlock(loadout, id).profile;
+  assert.equal(loadout.equipped.length, UNLOCKS.length);
+  assert.deepEqual(normalizeProfile(loadout).equipped.length, UNLOCKS.length);
+  assert.equal(equipUnlock(loadout, "overdrive").profile.equipped.includes("overdrive"), false);
 });
 
 test("reminder file and haptics patterns use terse local content", () => {
@@ -573,4 +588,12 @@ test("ledger, synergy, daily first-bank, and magnet drop chance reward banking",
   );
   assert.equal(secondBank.bonusBreakdown.dailyBonus, 0);
   assert.ok(UNLOCKS.some((u) => u.id === "overdrive"));
+
+  const singleMod = applyRunToProgress(
+    { stats: createEmptyStats(), profile: { ...createEmptyProfile(), equipped: ["grid", "halo"], unlocks: ["grid", "halo"] } },
+    summary,
+    NOW,
+  );
+  assert.ok(singleMod.bonusBreakdown.synergyBonus > 0);
+  assert.ok(firstBank.bonusBreakdown.synergyBonus > singleMod.bonusBreakdown.synergyBonus);
 });

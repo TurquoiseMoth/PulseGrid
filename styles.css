@@ -205,6 +205,26 @@ input:focus-visible {
   color: var(--ink);
 }
 
+#game-ready-credits,
+#shop-credits,
+#signal-run-final-credits {
+  color: #9a5f00;
+  font-weight: 800;
+}
+
+#signal-run-final-credits {
+  padding: 1px var(--space-2);
+  border: 2px solid #d7a93d;
+  border-radius: 99px;
+  background: var(--gold-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+#signal-run-final-credits::before {
+  content: "◈ ";
+  color: #c47d00;
+}
+
 .ready-headline {
   text-align: center;
 }
@@ -276,6 +296,45 @@ input:focus-visible {
 .score-pop,
 .game-side-note {
   font-size: var(--font-small);
+}
+
+.shop-credits-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--gold-soft);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.shop-credits-label {
+  font-size: var(--font-small);
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.shop-credits-value {
+  font-size: var(--font-big);
+  font-weight: 800;
+  line-height: 1;
+  color: #7a4a00;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-credits-value::before {
+  content: "◈ ";
+  color: #b86a00;
+}
+
+.shop-loadout {
+  font-weight: 700;
+  color: var(--ink);
 }
 
 .game-record-label,
@@ -792,6 +851,21 @@ input:focus-visible {
   to { opacity: 0; transform: translate(var(--spark-x), var(--spark-y)) scale(0.2); }
 }
 
+.shockwave {
+  position: absolute;
+  inset: -6px;
+  z-index: 1;
+  border: 3px solid var(--gold);
+  border-radius: calc(var(--radius) + 6px);
+  pointer-events: none;
+  animation: shockwave-out 440ms ease-out forwards;
+}
+
+@keyframes shockwave-out {
+  from { opacity: 1; transform: scale(0.7); }
+  to { opacity: 0; transform: scale(1.65); }
+}
+
 @keyframes window-ring {
   from { opacity: 1; transform: scale(0.85); }
   to { opacity: 0; transform: scale(1.18); }
@@ -1065,7 +1139,7 @@ input:focus-visible {
 }
 
 .shop-synergy {
-  color: var(--ink);
+  color: #0d5c45;
   font-weight: 700;
 }
 
@@ -1077,24 +1151,54 @@ input:focus-visible {
 
 .shop-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-3);
   border: 2px solid var(--line);
   border-radius: var(--radius);
+  background: var(--surface);
   font-size: var(--font-small);
+}
+
+.shop-item-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shop-item-name {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.shop-item-effect {
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.shop-item.is-equipped {
+  border-color: #1a8a68;
+  background: var(--emerald-soft);
+  box-shadow: inset 0 0 0 1px #1a8a68;
+}
+
+.shop-item.is-affordable:not(.is-equipped) {
+  border-color: #d7a93d;
+  background: #fffaf0;
 }
 
 .shop-item button {
   min-height: 44px;
-  padding: var(--space-1) var(--space-3);
+  min-width: 96px;
+  padding: var(--space-2) var(--space-3);
   border: 2px solid var(--ink);
   border-radius: var(--radius);
   background: var(--surface);
   cursor: pointer;
   font-size: var(--font-small);
-  font-weight: 700;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .shop-item button:hover:not(:disabled) {
@@ -1103,7 +1207,18 @@ input:focus-visible {
 
 .shop-item button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.55;
+}
+
+.shop-item.is-affordable:not(.is-equipped) button:not(:disabled) {
+  background: var(--gold-soft);
+  border-color: #9a6700;
+  color: #6a4300;
+}
+
+.shop-item.is-equipped button {
+  background: var(--emerald);
+  color: var(--surface);
 }
 
 .toggle-row {

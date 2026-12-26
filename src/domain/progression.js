@@ -2,13 +2,13 @@ export const DAILY_FIRST_BANK_BONUS = 25;
 
 export const UNLOCKS = [
   { id: "grid", name: "Grid", price: 0, kind: "skin", role: "Base", effect: "Standard tile style" },
-  { id: "halo", name: "Halo", price: 250, kind: "skin", role: "Visual", effect: "Ring on the live signal" },
-  { id: "metronome", name: "Metronome", price: 450, kind: "audio", role: "Audio", effect: "Audible timing cue" },
-  { id: "prism", name: "Prism", price: 650, kind: "effect", role: "Visual", effect: "Layered fever highlight" },
-  { id: "ledger", name: "Ledger", price: 900, kind: "effect", role: "Economy", effect: "+25% banked credits at 0 strikes or 10+ combo" },
-  { id: "surge", name: "Surge", price: 1200, kind: "effect", role: "Visual", effect: "10-spark burst & shockwave on Perfect hits" },
-  { id: "magnet", name: "Magnet", price: 1500, kind: "effect", role: "Economy", effect: "Doubles bonus credit drop chance" },
-  { id: "overdrive", name: "Overdrive", price: 1800, kind: "effect", role: "Shader", effect: "Cyan/magenta fever plasma & harmonic layer" },
+  { id: "halo", name: "Halo", price: 250, kind: "skin", role: "Visual", effect: "Golden target ring that makes every live signal pop" },
+  { id: "metronome", name: "Metronome", price: 450, kind: "audio", role: "Audio", effect: "Satisfying beat cue on every clean hit" },
+  { id: "prism", name: "Prism", price: 650, kind: "effect", role: "Visual", effect: "Fever mode erupts in prismatic color" },
+  { id: "ledger", name: "Ledger", price: 900, kind: "effect", role: "Economy", effect: "+25% banked credits on clean runs (0 strikes) or 10+ combo" },
+  { id: "surge", name: "Surge", price: 1200, kind: "effect", role: "Visual", effect: "Perfect hits explode with extra sparks and shockwave" },
+  { id: "magnet", name: "Magnet", price: 1500, kind: "effect", role: "Economy", effect: "Doubles bonus credit drop chance on hits" },
+  { id: "overdrive", name: "Overdrive", price: 1800, kind: "effect", role: "Shader", effect: "Fever shifts into overdrive plasma with harmonic energy" },
 ];
 
 const DAY_MS = 86_400_000;
@@ -122,6 +122,7 @@ export function calculateCredits({
   ledgerActive = false,
   synergyActive = false,
   dailyFirstBank = false,
+  loadoutModCount = 0,
 } = {}) {
   const waveBonus = 8 * nonNegativeInt(deepestWave);
   const feverBonus = 5 * nonNegativeInt(feverTriggers);
@@ -133,7 +134,9 @@ export function calculateCredits({
   );
   if (banked === false) return base;
   const ledgerBonus = ledgerActive ? Math.round(base * 0.25) : 0;
-  const synergyBonus = synergyActive ? Math.round(base * 0.05) : 0;
+  const modCount = Math.max(0, nonNegativeInt(loadoutModCount));
+  const synergyBonus =
+    modCount > 0 ? Math.round(base * 0.04 * modCount) : synergyActive ? Math.round(base * 0.05) : 0;
   const dailyBonus = dailyFirstBank ? DAILY_FIRST_BANK_BONUS : 0;
   return base + ledgerBonus + synergyBonus + dailyBonus;
 }
@@ -195,7 +198,7 @@ export function normalizeProfile(value) {
     ? [...new Set(["grid", ...value.unlocks.filter((id) => KNOWN_IDS.has(id))])]
     : ["grid"];
   const equipped = Array.isArray(value.equipped)
-    ? [...new Set(value.equipped.filter((id) => unlocks.includes(id)))].slice(0, 2)
+    ? [...new Set(value.equipped.filter((id) => unlocks.includes(id)))]
     : [];
   return {
     credits: nonNegativeInt(value.credits),
@@ -248,11 +251,13 @@ export function applyRunToProgress({ stats, profile }, summary, now) {
   const safeProfile = normalizeProfile(profile);
   const banked = summary?.banked !== false;
   const today = utcDateKey(now);
+  const loadoutMods = safeProfile.equipped.filter((id) => id !== "grid");
+  const loadoutModCount = loadoutMods.length;
   const ledgerActive =
     banked &&
     safeProfile.equipped.includes("ledger") &&
     (nonNegativeInt(summary?.strikes) === 0 || nonNegativeInt(summary?.bestCombo) >= 10);
-  const synergyActive = banked && safeProfile.equipped.filter((id) => id !== "grid").length >= 2;
+  const synergyActive = banked && loadoutModCount >= 2;
   const dailyFirstBank = banked && safeProfile.lastBankedDate !== today;
 
   const baseCredits = calculateCredits({ ...summary, banked: true });
@@ -262,12 +267,14 @@ export function applyRunToProgress({ stats, profile }, summary, now) {
     ledgerActive,
     synergyActive,
     dailyFirstBank,
+    loadoutModCount,
   });
   const credits = banked ? potentialCredits : Math.floor(baseCredits / 3);
   const bonusBreakdown = {
     ledgerBonus: ledgerActive ? Math.round(baseCredits * 0.25) : 0,
-    synergyBonus: synergyActive ? Math.round(baseCredits * 0.05) : 0,
+    synergyBonus: loadoutModCount > 0 ? Math.round(baseCredits * 0.04 * loadoutModCount) : 0,
     dailyBonus: dailyFirstBank ? DAILY_FIRST_BANK_BONUS : 0,
+    loadoutModCount,
   };
   let streak = safeProfile.streak;
   let streakFreezes = safeProfile.streakFreezes;
@@ -320,7 +327,7 @@ export function purchaseUnlock(profile, id) {
   if (safeProfile.unlocks.includes(id)) return { ok: true, reason: "owned", profile: safeProfile };
   if (safeProfile.credits < unlock.price) return { ok: false, reason: "credits", profile: safeProfile };
   const unlocks = [...safeProfile.unlocks, id];
-  const equipped = safeProfile.equipped.length < 2 ? [...safeProfile.equipped, id] : safeProfile.equipped;
+  const equipped = safeProfile.equipped.includes(id) ? safeProfile.equipped : [...safeProfile.equipped, id];
   return {
     ok: true,
     reason: "purchased",
@@ -328,16 +335,13 @@ export function purchaseUnlock(profile, id) {
   };
 }
 
-export function equipUnlock(profile, id, slot) {
+export function equipUnlock(profile, id) {
   const safeProfile = normalizeProfile(profile);
   if (!safeProfile.unlocks.includes(id)) return { ok: false, profile: safeProfile };
-  if (slot !== 0 && slot !== 1) return { ok: false, profile: safeProfile };
-  const equipped = [...safeProfile.equipped];
-  while (equipped.length < 2) equipped.push("grid");
-  const otherSlot = slot === 0 ? 1 : 0;
-  if (equipped[otherSlot] === id) equipped[otherSlot] = equipped[slot];
-  equipped[slot] = id;
-  return { ok: true, profile: { ...safeProfile, equipped: [...new Set(equipped)].slice(0, 2) } };
+  const mods = safeProfile.equipped.filter((entry) => entry !== "grid");
+  const has = mods.includes(id);
+  const nextMods = has ? mods.filter((entry) => entry !== id) : [...mods, id];
+  return { ok: true, profile: { ...safeProfile, equipped: ["grid", ...nextMods] } };
 }
 
 const MASTERY_STEPS = [
