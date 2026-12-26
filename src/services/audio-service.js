@@ -88,7 +88,7 @@ export function startBackgroundMusic() {
     if (hasAudioGraph) connectMusic();
   } catch (error) {
     musicWanted = false;
-    console.error("Tap Dance audio could not be initialized.", error);
+    console.error("Pulse Grid audio could not be initialized.", error);
     return;
   }
 
@@ -99,7 +99,7 @@ export function startBackgroundMusic() {
     playback = musicElement.play();
   } catch (error) {
     musicWanted = false;
-    console.error("Tap Dance background music could not be played.", error);
+    console.error("Pulse Grid background music could not be played.", error);
     return;
   }
 
@@ -112,7 +112,7 @@ export function startBackgroundMusic() {
     .catch((error) => {
       if (generation !== musicGeneration) return;
       musicWanted = false;
-      console.error("Tap Dance background music could not be played.", error);
+      console.error("Pulse Grid background music could not be played.", error);
     });
 }
 
@@ -189,12 +189,14 @@ function playSequence(notes, { duration, volume, interval, type = "triangle" }) 
 export function playCue(name, options = {}) {
   const combo = Math.max(0, Math.min(20, Math.floor(options.combo ?? 0)));
   const pitch = 1 + combo * 0.025;
-  if (name !== "tick") duckMusic();
+  const overdrive = Boolean(options.overdrive);
+  if (name !== "tick" && name !== "bank-tick") duckMusic();
 
   switch (name) {
     case "hit":
       playTone({ frequency: 587.33 * pitch, duration: 0.085, volume: 0.064, type: "triangle" });
       playTone({ frequency: 1174.66 * pitch, duration: 0.045, volume: 0.016, delay: 0.006 });
+      if (overdrive) playTone({ frequency: 880 * pitch, duration: 0.07, volume: 0.024, type: "sine", delay: 0.01 });
       break;
     case "perfect":
       playSequence([783.99, 987.77, 1174.66].map((frequency) => frequency * pitch), {
@@ -202,6 +204,7 @@ export function playCue(name, options = {}) {
         volume: 0.052,
         interval: 0.045,
       });
+      if (overdrive) playTone({ frequency: 1567.98 * pitch, duration: 0.11, volume: 0.025, type: "sine", delay: 0.06 });
       break;
     case "charged":
       playSequence([392, 587.33, 783.99, 1174.66], {
@@ -228,6 +231,13 @@ export function playCue(name, options = {}) {
       playTone({ frequency: 164.81, duration: 0.18, volume: 0.06, type: "triangle" });
       playTone({ frequency: 110, duration: 0.2, volume: 0.045, type: "sine", delay: 0.055 });
       break;
+    case "trap":
+      playTone({ frequency: 196, duration: 0.07, volume: 0.055, type: "sawtooth" });
+      playTone({ frequency: 98, duration: 0.22, volume: 0.06, type: "sawtooth", delay: 0.05 });
+      break;
+    case "trap-warn":
+      playTone({ frequency: 311.13, duration: 0.038, volume: 0.022, type: "sawtooth" });
+      break;
     case "drop":
       playSequence([1174.66, 1567.98, 2093], {
         duration: 0.07,
@@ -248,6 +258,40 @@ export function playCue(name, options = {}) {
         duration: 0.17,
         volume: 0.05,
         interval: 0.075,
+      });
+      break;
+    case "bank-tick": {
+      const step = Math.max(0, Math.min(18, Math.floor(options.step ?? 0)));
+      playTone({
+        frequency: 660 * (1 + step * 0.045),
+        duration: 0.045,
+        volume: 0.036,
+        type: "triangle",
+      });
+      break;
+    }
+    case "bank-jackpot":
+      playSequence([523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98], {
+        duration: 0.19,
+        volume: 0.056,
+        interval: 0.05,
+        type: "triangle",
+      });
+      break;
+    case "unlock":
+      playSequence([587.33, 739.99, 880, 1174.66], {
+        duration: 0.16,
+        volume: 0.055,
+        interval: 0.055,
+        type: "triangle",
+      });
+      break;
+    case "combo-up":
+      playSequence([659.25, 880, 1174.66], {
+        duration: 0.09,
+        volume: 0.042,
+        interval: 0.035,
+        type: "sine",
       });
       break;
     case "record":

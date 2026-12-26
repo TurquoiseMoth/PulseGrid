@@ -1,4 +1,4 @@
-# Tap Dance
+# Pulse Grid
 
 An offline reflex game. Tap the lit tile, build a combo, and bank before three strikes.
 
@@ -15,7 +15,7 @@ An offline reflex game. Tap the lit tile, build a combo, and bank before three s
 - Pause preserves the run. Resume continues it; Start over replaces it without recording or paying out the paused run.
 - Endless, Daily, and Practice modes. Daily uses a seeded 30-tile sequence, a visible ghost tile, and a four-character key that reproduces it.
 - Add reminder downloads a recurring `.ics` file for the next daily run. Nothing is scheduled in the browser.
-- The first run opens in Practice with short how-to-play notes. Practice clears strikes instead of ending.
+- The first run starts in Endless with a gentle 3-tile warm-up. Practice mode is an explicit toggle that clears strikes instead of ending.
 - Hits can drop bonus credits at a variable rate. Late taps near the edge read as near misses.
 - Hitstop, tile sparks, score pops, shake, and layered cues make each tap physical.
 - The combo track loops during live runs, fades out on pause or finish, and ducks under cue sounds. Sound controls music and effects together.

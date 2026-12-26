@@ -94,6 +94,7 @@ try {
   });
   await page.addInitScript(() => {
     const realNow = Date.now.bind(Date);
+    const realPerfNow = performance.now.bind(performance);
     window.__pulseGridTestNow = null;
     window.__pulseGridAudioCalls = [];
     HTMLMediaElement.prototype.play = function () {
@@ -112,24 +113,28 @@ try {
       nativePause.call(this);
     };
     Date.now = () => window.__pulseGridTestNow ?? realNow();
+    performance.now = () => window.__pulseGridTestNow ?? realPerfNow();
   });
 
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#signal-run-ready:not([hidden])");
-  assert.equal(await page.title(), "Tap Dance");
+  assert.equal(await page.title(), "Pulse Grid");
   assert.equal(await page.locator("#signal-run-grid .signal-tile").count(), 9);
   assert.equal(await page.locator("#signal-run-sound").isChecked(), true);
-  assert.doesNotMatch(await page.locator("body").innerText(), /45-second|NextMove|Nice run/i);
+  assert.doesNotMatch(await page.locator("body").innerText(), /45-second|NextMove|Nice run|Tap Dance/i);
   assert.equal(await page.locator("#signal-run-countdown").count(), 0);
   assert.equal(await page.locator("#signal-run-time").count(), 0);
   assert.equal(await page.locator("#signal-run-heat-fire").count(), 1);
   assert.equal(await page.locator("#signal-run-mode-daily").count(), 1);
   assert.equal(await page.locator("#signal-run-practice").count(), 1);
   assert.equal(await page.locator("#signal-run-help").count(), 1);
-  assert.equal(await page.locator("#signal-run-help-panel").isVisible(), true);
-  assert.equal(await page.locator("#signal-run-practice").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator("#signal-run-callsign").count(), 1);
+  assert.equal(await page.locator("#signal-run-help-panel").isVisible(), false);
+  assert.equal(await page.locator("#signal-run-mode-endless").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#signal-run-practice").getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#profile-callsign").count(), 1);
   assert.equal(await page.locator("#goal-run-bar").count(), 1);
+  await page.click("#signal-run-help");
+  assert.equal(await page.locator("#signal-run-help-panel").isVisible(), true);
   await page.click("#signal-run-help");
   assert.equal(await page.locator("#signal-run-help-panel").isVisible(), false);
   await page.click("#signal-run-mode-endless");
@@ -305,22 +310,32 @@ try {
   assert.equal(await page.locator("#signal-run-result-title").innerText(), "Banked");
   assert.ok(Number(bankedScore.replace(/,/g, "")) > 0);
   assert.match(await page.locator("#signal-run-grade-breakdown").innerText(), /Perfect/);
-  assert.match(await page.locator("#signal-run-credit-breakdown").innerText(), /bank would pay/);
+  assert.match(await page.locator("#signal-run-credit-breakdown").innerText(), /Banked/);
   assert.match(await page.locator("#signal-run-callsign").innerText(), /Anonymous/i);
   assert.match(await page.locator("#signal-run-next-hook").innerText(), /Next:/i);
+  await page.click("#game-side-drawer summary");
   await page.fill("#profile-callsign", "NOVA");
   await page.locator("#profile-callsign").dispatchEvent("change");
   await page.waitForFunction(
-    () => document.querySelector("#game-ready-callsign")?.textContent === "NOVA",
+    () => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.profile"));
+      return (raw?.data ?? raw)?.callsign === "NOVA";
+    },
     null,
     { timeout: 2_000 },
   );
   assert.equal(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.stats"));
+      return (raw?.data ?? raw).runsPlayed;
+    }),
     1,
   );
   assert.ok(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.profile")).credits > 0),
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.profile"));
+      return (raw?.data ?? raw).credits > 0;
+    }),
   );
 
   await page.click("#signal-run-again");
@@ -339,7 +354,10 @@ try {
   await page.click("#signal-run-pause");
   await page.waitForSelector("#signal-run-paused:not([hidden])");
   const runsBeforeRestart = await page.evaluate(
-    () => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed,
+    () => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.stats"));
+      return (raw?.data ?? raw).runsPlayed;
+    },
   );
   await page.click("#signal-run-restart");
   await page.waitForSelector("#signal-run-live:not([hidden])");
@@ -347,7 +365,10 @@ try {
     () => document.querySelector("#signal-run-score")?.textContent === "0",
   );
   assert.equal(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.stats"));
+      return (raw?.data ?? raw).runsPlayed;
+    }),
     runsBeforeRestart,
     "starting over does not record an abandoned run",
   );
@@ -360,11 +381,17 @@ try {
   }
   await page.waitForSelector("#signal-run-result:not([hidden])");
   assert.ok(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.stats"));
+      return (raw?.data ?? raw).runsPlayed;
+    }),
     "death run was recorded",
   );
   assert.equal(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("pulseGrid.stats")).runsPlayed),
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("pulseGrid.stats"));
+      return (raw?.data ?? raw).runsPlayed;
+    }),
     2,
   );
 
@@ -374,7 +401,7 @@ try {
   });
   assert.deepEqual(
     await page.evaluate(async () => {
-      const cache = await caches.open("tap-dance-v1");
+      const cache = await caches.open("pulse-grid-v1");
       return {
         font: Boolean(await cache.match("./assets/fonts/InstrumentSans[wdth,wght].woff2")),
         fireShader: Boolean(await cache.match("./src/features/signal-run/fire-shader.js")),
@@ -463,7 +490,7 @@ try {
   assert.deepEqual(issues, []);
 
   await context.close();
-  process.stdout.write("Tap Dance end-to-end checks passed.\n");
+  process.stdout.write("Pulse Grid end-to-end checks passed.\n");
 } finally {
   if (browser) await browser.close();
   await new Promise((resolve) => server.close(resolve));

@@ -134,8 +134,14 @@ export function pickTargetIndex(previousIndex, random, excluded = []) {
   return candidates[Math.min(candidates.length - 1, picked)];
 }
 
-function isChainWave(hits, kind) {
+export function isChainWave(hits, kind) {
   return kind === "chain" || (kind === "redline" && hits % 2 === 0);
+}
+
+export function isUpcomingChainTarget(round) {
+  if (!round || round.chainStage !== 0 || round.targetIndex === -1) return false;
+  const nextHits = nonNegativeInt(round.hits) + 1;
+  return isChainWave(nextHits, waveKind(waveForHits(nextHits)));
 }
 
 function spawnTarget(round, now, random) {
@@ -150,7 +156,8 @@ function spawnTarget(round, now, random) {
   const wantsTrap = !chain && (hits === 25 || kind === "overload" || kind === "redline");
   const trapIndex = wantsTrap ? pickTargetIndex(targetIndex, random, [targetIndex]) : null;
   const feverBonus = round.feverRemainingMs > 0 ? SIGNAL_RUN_FEVER_BONUS_MS : 0;
-  const duration = targetDurationMs(hits) + feverBonus;
+  const warmupBonus = nonNegativeInt(round.warmupHits) > 0 && hits < nonNegativeInt(round.warmupHits) ? 250 : 0;
+  const duration = targetDurationMs(hits) + feverBonus + warmupBonus;
   return {
     ...round,
     wave,
@@ -170,6 +177,7 @@ export function createRoundState({
   now = 0,
   random = Math.random,
   randomState = 0,
+  warmupHits = 0,
 } = {}) {
   const safeNow = nonNegativeInt(now);
   const shownAt = safeNow + SIGNAL_RUN_LEAD_IN_MS;
@@ -178,6 +186,7 @@ export function createRoundState({
     startedAt: safeNow,
     pendingSpawnAt: shownAt,
     rngState: nonNegativeInt(randomState),
+    warmupHits: nonNegativeInt(warmupHits),
     wave: 1,
     deepestWave: 1,
     score: 0,
@@ -296,7 +305,7 @@ function isNearMiss(reactionMs, windowMs) {
   return reactionMs > windowMs * 0.9 && reactionMs <= windowMs;
 }
 
-export function resolveTap(round, index, now, random = Math.random) {
+export function resolveTap(round, index, now, random = Math.random, options = {}) {
   if (!isRoundActive(round)) return ignored(round);
   if (!isFiniteNumber(now) || now < round.targetShownAt) return ignored(round);
   if (now >= round.targetEndsAt) return ignored(round);
@@ -357,7 +366,10 @@ export function resolveTap(round, index, now, random = Math.random) {
       chargedFactor *
       feverFactor,
   );
-  const dropped = chance(random) < SIGNAL_RUN_DROP_CHANCE;
+  const dropChance = isFiniteNumber(options?.dropChance)
+    ? Math.min(1, Math.max(0, options.dropChance))
+    : SIGNAL_RUN_DROP_CHANCE;
+  const dropped = chance(random) < dropChance;
   const points = basePoints + (dropped ? SIGNAL_RUN_DROP_POINTS : 0);
   const heatGain = grade === "perfect" ? 10 : grade === "good" ? 6 : 3;
   let next = {
@@ -587,6 +599,7 @@ export function runSummary(round) {
     chargedHits: nonNegativeInt(round.chargedHits),
     bonusDrops: nonNegativeInt(round.bonusDrops),
     feverTriggers: nonNegativeInt(round.feverTriggers),
+    strikes: nonNegativeInt(round.strikes),
     accuracy: hits > 0 ? nonNegativeInt(round.perfectCount) / hits : 0,
     endReason: round.endReason || "bank",
     banked: round.endReason === "bank",

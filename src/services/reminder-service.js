@@ -13,12 +13,12 @@ export function buildIcs({ seedKey = "0000", now = 0 } = {}) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Tap Dance//Daily Run//EN",
+    "PRODID:-//Pulse Grid//Daily Run//EN",
     "BEGIN:VEVENT",
-    `UID:tap-dance-${dailyIcsDate(now)}-${seedKey}@tapdance.local`,
+    `UID:pulse-grid-${dailyIcsDate(now)}-${seedKey}@pulsegrid.local`,
     `DTSTART;VALUE=DATE:${dailyIcsDate(now)}`,
-    `SUMMARY:Tap Dance - Run ${seedKey}`,
-    "DESCRIPTION:Tap the pulse. Bank before three.",
+    `SUMMARY:Pulse Grid - Daily ${seedKey}`,
+    "DESCRIPTION:Tap the lit tile. Bank before three strikes.",
     "RRULE:FREQ=DAILY",
     "END:VEVENT",
     "END:VCALENDAR",
@@ -33,7 +33,7 @@ export function downloadReminderFile({ seedKey, now = Date.now() } = {}) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `tap-dance-${seedKey}.ics`;
+    link.download = `pulse-grid-${seedKey}.ics`;
     link.hidden = true;
     document.body.append(link);
     link.click();

@@ -4,12 +4,19 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#eef3f8">
+    <meta name="description" content="Pulse Grid: an offline reflex game. Tap the lit tile, build combos, and bank before three strikes.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Pulse Grid">
+    <meta property="og:description" content="Tap the lit tile, build combos, and bank before three strikes. Offline-ready reflex micro-game.">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Pulse Grid">
+    <meta name="twitter:description" content="Tap the lit tile, build combos, and bank before three strikes.">
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self' blob:; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'"
     >
-    <title>Tap Dance</title>
-    <link rel="icon" type="image/svg+xml" href="assets/tap-dance.svg">
+    <title>Pulse Grid</title>
+    <link rel="icon" type="image/svg+xml" href="assets/pulse-grid.svg">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="stylesheet" href="styles.css">
   </head>
@@ -32,14 +39,22 @@
       <symbol id="icon-heat" viewBox="0 0 24 24">
         <path d="M12 3c1 5-4 6-4 11a4 4 0 0 0 8 0c0-2-1-3-2-4 0 3-2 3-2 1 0-3 2-5 0-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
       </symbol>
+      <symbol id="icon-trap" viewBox="0 0 24 24">
+        <path d="M12 3 21 19H3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M12 9v5M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="icon-chain" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="12" cy="12" r="3.5" fill="currentColor"/>
+      </symbol>
     </svg>
     <main class="app-shell">
       <header class="site-header">
-        <a class="brand" href="./" aria-label="Tap Dance home">
-          <img src="assets/tap-dance.svg" alt="" width="32" height="32">
-          <span>Tap Dance</span>
+        <a class="brand" href="./" aria-label="Pulse Grid home">
+          <img src="assets/pulse-grid.svg" alt="" width="32" height="32">
+          <span>Pulse Grid</span>
         </a>
-        <p class="site-tagline">Tap the lit tile. Bank before three.</p>
+        <p class="site-tagline">Reflex grid · Offline ready</p>
       </header>
 
       <p class="storage-banner" id="storage-banner" role="alert" hidden></p>
@@ -47,58 +62,43 @@
 
       <section class="game-panel" id="signal-run-panel" aria-labelledby="signal-run-heading">
         <header class="feature-header">
-          <h1 id="signal-run-heading">Tap Dance</h1>
-          <p class="feature-description">Hit the lit tile. Three strikes ends the run.</p>
+          <h1 id="signal-run-heading">Pulse Grid</h1>
+          <p class="feature-description">Tap the lit tile. Three strikes ends the run — bank anytime to lock credits.</p>
         </header>
 
         <div class="game-layout" id="game-layout">
           <div class="game-main" id="game-main">
             <section class="game-phase game-ready" id="signal-run-ready" aria-labelledby="game-ready-title">
-              <p class="game-kicker">Key <span id="ready-grid-key">0000</span></p>
-              <h2 id="game-ready-title">Tap the lit tile.</h2>
-              <p class="game-ready-copy">Build a combo. Bank whenever you like. Three strikes ends the run.</p>
-              <div class="game-ready-records">
-                <div class="game-record-item">
-                  <span class="game-record-label">Best</span>
-                  <strong class="game-record-value" id="game-ready-best">—</strong>
-                </div>
-                <div class="game-record-item">
-                  <span class="game-record-label">Last</span>
-                  <strong class="game-record-value" id="game-ready-last">—</strong>
-                </div>
-                <div class="game-record-item">
-                  <span class="game-record-label">Best wave</span>
-                  <strong class="game-record-value" id="game-ready-wave">—</strong>
-                </div>
-                <div class="game-record-item">
-                  <span class="game-record-label">Rank</span>
-                  <strong class="game-record-value" id="game-ready-mastery">New player</strong>
-                </div>
+              <div class="ready-summary-strip" aria-label="Quick stats">
+                <span>Best <strong id="game-ready-best">—</strong></span>
+                <span>Wave <strong id="game-ready-wave">—</strong></span>
+                <span>Credits <strong id="game-ready-credits">0</strong></span>
+                <span>Rank <strong id="game-ready-mastery">New player</strong></span>
               </div>
-              <p class="game-goal" id="game-ready-goal">Bank before three.</p>
-              <p class="ready-callout" id="game-ready-callout">First run starts in practice.</p>
-              <p class="game-ghost" id="game-ready-ghost">Daily pace · 0 hits in 60s</p>
-              <p class="game-credits">Credits <strong id="game-ready-credits">0</strong> · Player <strong id="game-ready-callsign">—</strong></p>
+
+              <h2 id="game-ready-title" class="ready-headline">Tap the lit tile before it fades.</h2>
+              <p class="ready-callout" id="game-ready-callout" hidden>Practice clears strikes instead of ending.</p>
+
               <div class="mode-actions" role="group" aria-label="Run mode">
                 <button class="text-button is-selected" id="signal-run-mode-endless" type="button" aria-pressed="true">Endless</button>
                 <button class="text-button" id="signal-run-mode-daily" type="button" aria-pressed="false">Daily</button>
-                <button class="text-button" id="signal-run-practice" type="button">Practice</button>
+                <button class="text-button" id="signal-run-practice" type="button" aria-pressed="false">Practice</button>
               </div>
+
               <div class="game-phase-actions">
                 <button class="primary-button" id="signal-run-play" type="button">Play</button>
-                <button class="text-button" id="signal-run-reminder" type="button">Add reminder</button>
               </div>
+
               <p class="game-keyboard-hint">Arrows move · Enter taps · P pause · B bank</p>
-              <button class="text-button help-button" id="signal-run-help" type="button" aria-expanded="false" aria-controls="signal-run-help-panel">How to play</button>
+              <button class="text-button help-button" id="signal-run-help" type="button" aria-expanded="false" aria-controls="signal-run-help-panel">Rules &amp; banking</button>
               <div class="ready-help" id="signal-run-help-panel" hidden>
-                <p>Hit the lit tile before it fades. Faster taps pay more.</p>
-                <p>Three faults cost a strike. A trap costs one at once.</p>
-                <p>Lime tiles pay 3×. Double taps start at wave 4.</p>
-                <p>Banking keeps every credit.</p>
+                <p>Tap lit tiles fast for Perfect (1.5×). 3 faults = 1 strike. Traps = instant strike.</p>
+                <p>Bolt tiles pay 3×. Double-ring tiles (Wave 4+) need 2 taps.</p>
+                <p>Bank anytime to keep 100% of run credits; 3 strikes pays 1/3.</p>
               </div>
             </section>
 
-            <section class="game-phase game-live" id="signal-run-live" aria-label="Tap Dance run in progress" hidden>
+            <section class="game-phase game-live" id="signal-run-live" aria-label="Pulse Grid run in progress" hidden>
               <div class="game-hud" aria-label="Run status">
                 <div class="game-hud-item is-wave">
                   <svg class="hud-icon" aria-hidden="true"><use href="#icon-target"></use></svg>
@@ -138,21 +138,21 @@
                 <p class="fever-badge" id="signal-run-combo-flash" hidden></p>
                 <p class="game-tip" id="signal-run-tip" hidden></p>
               </div>
-              <div class="signal-grid" id="signal-run-grid" role="group" aria-label="Tap Dance tiles. Arrows move, Enter taps.">
-                <button class="signal-tile" type="button" data-tile-index="0" aria-label="Row 1, column 1: empty" tabindex="0"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="1" aria-label="Row 1, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="2" aria-label="Row 1, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="3" aria-label="Row 2, column 1: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="4" aria-label="Row 2, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="5" aria-label="Row 2, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="6" aria-label="Row 3, column 1: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="7" aria-label="Row 3, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
-                <button class="signal-tile" type="button" data-tile-index="8" aria-label="Row 3, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"></span><span class="tile-label" aria-hidden="true"></span></button>
+              <div class="signal-grid" id="signal-run-grid" role="group" aria-label="Pulse Grid tiles. Arrows move, Enter taps.">
+                <button class="signal-tile" type="button" data-tile-index="0" aria-label="Row 1, column 1: empty" tabindex="0"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="1" aria-label="Row 1, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="2" aria-label="Row 1, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="3" aria-label="Row 2, column 1: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="4" aria-label="Row 2, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="5" aria-label="Row 2, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="6" aria-label="Row 3, column 1: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="7" aria-label="Row 3, column 2: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
+                <button class="signal-tile" type="button" data-tile-index="8" aria-label="Row 3, column 3: empty" tabindex="-1"><span class="tile-mark" aria-hidden="true"><svg class="tile-icon"><use href="#icon-target"></use></svg></span><span class="tile-label" aria-hidden="true"></span></button>
               </div>
-              <p class="game-ghost" id="signal-run-ghost-pace">Ghost 0</p>
+              <p class="game-ghost" id="signal-run-ghost-pace" hidden>Ghost 0</p>
               <p class="ledger-line" id="signal-run-ledger" hidden></p>
               <div class="game-live-actions">
-                <button class="primary-button" id="signal-run-bank" type="button"><svg class="button-icon" aria-hidden="true"><use href="#icon-coin"></use></svg>Bank</button>
+                <button class="primary-button bank-button" id="signal-run-bank" type="button"><svg class="button-icon" aria-hidden="true"><use href="#icon-coin"></use></svg><span id="signal-run-bank-label">Bank</span></button>
                 <button class="text-button" id="signal-run-pause" type="button">Pause</button>
                 <button class="text-button" id="signal-run-mute" type="button">Mute</button>
               </div>
@@ -182,9 +182,14 @@
               <p class="game-kicker" id="signal-run-result-kicker">Run ended</p>
               <h2 id="signal-run-result-title">Banked 0</h2>
               <p class="game-result-callsign" id="signal-run-callsign"></p>
-              <p class="game-result-record" id="signal-run-record" hidden>New best</p>
+              <div class="result-badges">
+                <p class="game-result-record" id="signal-run-record" hidden>New best</p>
+                <p class="game-result-record is-rankup" id="signal-run-rankup" hidden>Rank up</p>
+                <p class="game-result-record is-unlock-ready" id="signal-run-unlock-ready" hidden>Unlock ready</p>
+              </div>
               <p class="game-result-score" id="signal-run-final-score">0</p>
               <p class="game-result-caption">points</p>
+              <div class="bonus-chips" id="signal-run-bonus-chips" hidden></div>
               <div class="game-result-meta">
                 <div class="game-record-item">
                   <span class="game-record-label">Best wave</span>
@@ -205,11 +210,15 @@
               </div>
               <div class="game-result-breakdown" id="signal-run-breakdown">
                 <span id="signal-run-grade-breakdown">Perfect 0 · Good 0 · Late 0</span>
-                <span id="signal-run-bonus-breakdown">Limes 0 · Chains 0 · Prism 0</span>
-                <span id="signal-run-credit-breakdown">Credits 0 · bank would pay 0</span>
+                <span id="signal-run-bonus-breakdown">3× tiles 0 · Chains 0 · 2× 0 · Drops 0</span>
+                <span id="signal-run-credit-breakdown" hidden></span>
               </div>
-              <p class="game-goal" id="signal-run-next-goal">Bank before three.</p>
-              <p class="game-hook" id="signal-run-next-hook">Next: lime tiles pay 3×.</p>
+              <div class="next-unlock-box" id="signal-run-next-unlock" hidden>
+                <span class="next-unlock-text" id="signal-run-next-unlock-text"></span>
+                <span class="goal-track"><i id="signal-run-next-unlock-bar"></i></span>
+              </div>
+              <p class="game-goal" id="signal-run-next-goal"></p>
+              <p class="game-hook" id="signal-run-next-hook">Next: 3× bolt tiles.</p>
               <div class="game-phase-actions">
                 <button class="primary-button" id="signal-run-again" type="button">Play again</button>
                 <button class="text-button" id="signal-run-copy" type="button">Copy card</button>
@@ -218,75 +227,81 @@
             </section>
           </div>
 
-          <aside class="game-side" aria-label="Tap Dance details">
-            <section class="game-side-card" aria-labelledby="game-daily-title">
-              <h2 id="game-daily-title">Daily</h2>
-              <p class="side-value" id="daily-goal">Bank before three.</p>
-              <p class="side-note" id="daily-streak">0 days · 0 freezes</p>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-goals-title">
-              <h2 id="game-goals-title">Goals</h2>
-              <div class="goal-row">
-                <span id="goal-run-text">Reach wave 5</span>
-                <span class="goal-track"><i id="goal-run-bar"></i></span>
-              </div>
-              <div class="goal-row">
-                <span id="goal-bank-text">Bank 1 of 3 days</span>
-                <span class="goal-track"><i id="goal-bank-bar"></i></span>
-              </div>
-              <div class="goal-row">
-                <span id="goal-unlock-text">Unlock Halo</span>
-                <span class="goal-track"><i id="goal-unlock-bar"></i></span>
-              </div>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-records-title">
-              <h2 id="game-records-title">Records</h2>
-              <dl class="game-side-stats">
-                <div><dt>Best</dt><dd id="signal-run-side-best">—</dd></div>
-                <div><dt>Last</dt><dd id="signal-run-side-last">—</dd></div>
-                <div><dt>Runs</dt><dd id="signal-run-side-runs">0</dd></div>
-                <div><dt>Best wave</dt><dd id="signal-run-side-wave">—</dd></div>
-              </dl>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-identity-title">
-              <h2 id="game-identity-title">Player</h2>
-              <label class="callsign-row">
-                <span>Name</span>
-                <input id="profile-callsign" type="text" maxlength="14" autocomplete="off" placeholder="Your name">
-              </label>
-              <p class="side-note" id="identity-mastery">New player</p>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-shop-title">
-              <h2 id="game-shop-title">Upgrades</h2>
-              <p class="side-note">Credits <strong id="shop-credits">0</strong></p>
-              <p class="side-note">Equipped <span id="shop-equipped-0">Grid</span> · <span id="shop-equipped-1">Empty</span></p>
-              <p class="side-note shop-synergy" id="shop-synergy" hidden>Halo, Prism and Ledger are all equipped.</p>
-              <div class="shop-list" id="shop-list"></div>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-sound-title">
-              <h2 id="game-sound-title">Settings</h2>
-              <label class="toggle-row">
-                <input id="signal-run-sound" type="checkbox" checked>
-                <span>Sound</span>
-              </label>
-              <label class="toggle-row">
-                <input id="signal-run-haptics" type="checkbox" checked>
-                <span>Haptics</span>
-              </label>
-              <label class="toggle-row">
-                <input id="signal-run-shake" type="checkbox" checked>
-                <span>Shake</span>
-              </label>
-              <p class="game-side-note">Reduced motion turns shake off.</p>
-            </section>
-            <section class="game-side-card" aria-labelledby="game-data-title">
-              <h2 id="game-data-title">Data</h2>
-              <div class="game-phase-actions side-actions">
-                <button class="text-button" id="data-export" type="button">Export</button>
-                <button class="text-button" id="data-delete" type="button">Delete</button>
-              </div>
-            </section>
-          </aside>
+          <details class="side-drawer" id="game-side-drawer">
+            <summary class="side-drawer-toggle">Records, Mods &amp; Settings <span class="drawer-badge" id="drawer-unlock-badge" hidden>Unlock ready</span></summary>
+            <aside class="game-side" aria-label="Pulse Grid details">
+              <section class="game-side-card" aria-labelledby="game-daily-title">
+                <h2 id="game-daily-title">Daily</h2>
+                <p class="side-note">Seed <strong id="ready-grid-key">0000</strong></p>
+                <p class="side-value" id="daily-goal">No active streak yet.</p>
+                <p class="side-note" id="daily-streak">0 days · 0 freezes</p>
+                <p class="side-note" id="game-ready-ghost">Daily pace · 0 hits in 60s</p>
+                <button class="text-button" id="signal-run-reminder" type="button">Add reminder</button>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-goals-title">
+                <h2 id="game-goals-title">Goals</h2>
+                <div class="goal-row">
+                  <span id="goal-run-text">Reach wave 5</span>
+                  <span class="goal-track"><i id="goal-run-bar"></i></span>
+                </div>
+                <div class="goal-row">
+                  <span id="goal-bank-text">Bank 0 of 3 days</span>
+                  <span class="goal-track"><i id="goal-bank-bar"></i></span>
+                </div>
+                <div class="goal-row">
+                  <span id="goal-unlock-text">Unlock Halo</span>
+                  <span class="goal-track"><i id="goal-unlock-bar"></i></span>
+                </div>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-records-title">
+                <h2 id="game-records-title">Records</h2>
+                <dl class="game-side-stats">
+                  <div><dt>Best</dt><dd id="signal-run-side-best">—</dd></div>
+                  <div><dt>Last</dt><dd id="signal-run-side-last">—</dd></div>
+                  <div><dt>Runs</dt><dd id="signal-run-side-runs">0</dd></div>
+                  <div><dt>Best wave</dt><dd id="signal-run-side-wave">—</dd></div>
+                </dl>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-identity-title">
+                <h2 id="game-identity-title">Player</h2>
+                <label class="callsign-row">
+                  <span>Name</span>
+                  <input id="profile-callsign" type="text" maxlength="14" autocomplete="off" placeholder="Your name">
+                </label>
+                <p class="side-note" id="identity-mastery">New player</p>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-shop-title">
+                <h2 id="game-shop-title">Mods</h2>
+                <p class="side-note">Credits <strong id="shop-credits">0</strong></p>
+                <p class="side-note">Slots: <span id="shop-equipped-0">Grid</span> · <span id="shop-equipped-1">None</span></p>
+                <p class="side-note shop-synergy" id="shop-synergy" hidden>2-mod loadout active.</p>
+                <div class="shop-list" id="shop-list"></div>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-sound-title">
+                <h2 id="game-sound-title">Settings</h2>
+                <label class="toggle-row">
+                  <input id="signal-run-sound" type="checkbox" checked>
+                  <span>Sound</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="signal-run-haptics" type="checkbox" checked>
+                  <span>Haptics</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="signal-run-shake" type="checkbox" checked>
+                  <span>Shake</span>
+                </label>
+                <p class="game-side-note">Reduced motion turns shake and flashes off.</p>
+              </section>
+              <section class="game-side-card" aria-labelledby="game-data-title">
+                <h2 id="game-data-title">Data</h2>
+                <div class="game-phase-actions side-actions">
+                  <button class="text-button" id="data-export" type="button">Export</button>
+                  <button class="text-button" id="data-delete" type="button">Delete</button>
+                </div>
+              </section>
+            </aside>
+          </details>
         </div>
       </section>
 

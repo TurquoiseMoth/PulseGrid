@@ -5,6 +5,7 @@ import {
   createPausedRound,
   createRoundState,
   isRoundActive,
+  isUpcomingChainTarget,
   resolveTap,
   resumePausedRound,
   runSummary,
@@ -57,10 +58,24 @@ function element(id) {
   return document.querySelector(`#${id}`);
 }
 
+const VALID_TRANSITIONS = {
+  ready: new Set(["live", "paused"]),
+  live: new Set(["paused", "result", "ready"]),
+  paused: new Set(["live", "ready"]),
+  result: new Set(["live", "ready"]),
+};
+
+function defaultMonotonicNow() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
 export function createSignalRunController({
   announce = () => {},
   showStorageError = () => {},
   now = Date.now,
+  monotonicNow = defaultMonotonicNow,
   random = Math.random,
 } = {}) {
   const elements = {
@@ -73,14 +88,11 @@ export function createSignalRunController({
     resume: element("signal-run-resume"),
     result: element("signal-run-result"),
     readyBest: element("game-ready-best"),
-    readyLast: element("game-ready-last"),
     readyWave: element("game-ready-wave"),
-    readyGoal: element("game-ready-goal"),
     readyCallout: element("game-ready-callout"),
     readyGhost: element("game-ready-ghost"),
     readyCredits: element("game-ready-credits"),
     readyMastery: element("game-ready-mastery"),
-    readyCallsign: element("game-ready-callsign"),
     helpPanel: element("signal-run-help-panel"),
     gridKey: element("ready-grid-key"),
     wave: element("signal-run-wave"),
@@ -117,6 +129,15 @@ export function createSignalRunController({
     finalCombo: element("signal-run-final-combo"),
     finalAccuracy: element("signal-run-final-accuracy"),
     finalCredits: element("signal-run-final-credits"),
+    bankBtn: element("signal-run-bank"),
+    bankLabel: element("signal-run-bank-label"),
+    rankup: element("signal-run-rankup"),
+    bonusChips: element("signal-run-bonus-chips"),
+    nextUnlockBox: element("signal-run-next-unlock"),
+    nextUnlockText: element("signal-run-next-unlock-text"),
+    nextUnlockBar: element("signal-run-next-unlock-bar"),
+    unlockReady: element("signal-run-unlock-ready"),
+    drawerUnlockBadge: element("drawer-unlock-badge"),
     gradeBreakdown: element("signal-run-grade-breakdown"),
     bonusBreakdown: element("signal-run-bonus-breakdown"),
     creditBreakdown: element("signal-run-credit-breakdown"),
@@ -191,6 +212,20 @@ export function createSignalRunController({
   let ghostPaceCurve = [];
   let lastSummary = null;
   let lastStrikeCount = 0;
+  let lastTrapIndex = null;
+  let justBoughtId = null;
+  let creditRollTimerId = null;
+
+  /**
+   * Enforces explicit FSM state transitions so async actions and hotkeys cannot race.
+   */
+  function transitionTo(nextPhase) {
+    if (phase === nextPhase) return true;
+    const allowed = VALID_TRANSITIONS[phase];
+    if (!allowed || !allowed.has(nextPhase)) return false;
+    phase = nextPhase;
+    return true;
+  }
 
   function reportError(error, fallback) {
     showStorageError(error?.message || fallback);
@@ -282,7 +317,6 @@ export function createSignalRunController({
     const last = stats.lastScore === null ? "—" : formatNumber(stats.lastScore);
     const deepest = stats.deepestWave > 0 ? String(stats.deepestWave) : "—";
     elements.readyBest.textContent = best;
-    elements.readyLast.textContent = last;
     elements.readyWave.textContent = deepest;
     elements.sideBest.textContent = best;
     elements.sideLast.textContent = last;
@@ -291,7 +325,6 @@ export function createSignalRunController({
     const rank = masteryRank(stats);
     elements.readyMastery.textContent = rank;
     elements.identityMastery.textContent = rank;
-    elements.readyCallsign.textContent = callsignLabel();
   }
 
   function renderDaily() {
@@ -299,23 +332,22 @@ export function createSignalRunController({
     elements.gridKey.textContent = daily.key;
     elements.dailyGoal.textContent = goalForStreak(profile.streak);
     elements.dailyStreak.textContent = `${profile.streak} days · ${profile.streakFreezes} freezes`;
-    elements.readyGoal.textContent = goalForStreak(profile.streak);
     elements.readyCredits.textContent = formatNumber(profile.credits);
     elements.readyGhost.textContent = `Daily pace · ${Math.floor(ghostProgress(ghostPaceCurve, 60_000))} hits in 60s`;
   }
 
   function renderShop() {
     elements.shopCredits.textContent = formatNumber(profile.credits);
-    elements.slot0.textContent = UNLOCKS.find((item) => item.id === profile.equipped[0])?.name || "Empty";
-    elements.slot1.textContent = UNLOCKS.find((item) => item.id === profile.equipped[1])?.name || "Empty";
+    elements.slot0.textContent = UNLOCKS.find((item) => item.id === profile.equipped[0])?.name || "None";
+    elements.slot1.textContent = UNLOCKS.find((item) => item.id === profile.equipped[1])?.name || "None";
     elements.shopList.replaceChildren();
     for (const unlock of UNLOCKS) {
       const owned = profile.unlocks.includes(unlock.id);
       const equipped = profile.equipped.includes(unlock.id);
       const row = document.createElement("div");
-      row.className = "shop-item";
+      row.className = justBoughtId === unlock.id ? "shop-item is-just-bought" : "shop-item";
       const name = document.createElement("span");
-      name.textContent = unlock.name;
+      name.textContent = unlock.role && unlock.role !== "Base" ? `${unlock.name} (${unlock.role})` : unlock.name;
       name.title = unlock.effect;
       const button = document.createElement("button");
       button.type = "button";
@@ -331,9 +363,12 @@ export function createSignalRunController({
       row.append(name, button);
       elements.shopList.append(row);
     }
-    elements.shopSynergy.hidden = !["halo", "prism", "ledger"].every((id) =>
-      profile.equipped.includes(id),
+    const activeMods = profile.equipped.filter((id) => id !== "grid");
+    elements.shopSynergy.hidden = activeMods.length < 2;
+    const canBuyAny = UNLOCKS.some(
+      (unlock) => unlock.price > 0 && !profile.unlocks.includes(unlock.id) && profile.credits >= unlock.price,
     );
+    if (elements.drawerUnlockBadge) elements.drawerUnlockBadge.hidden = !canBuyAny;
   }
 
   function renderSettings() {
@@ -357,9 +392,8 @@ export function createSignalRunController({
   function renderHelp() {
     elements.helpPanel.hidden = !helpOpen;
     elements.help.setAttribute("aria-expanded", String(helpOpen));
-    elements.readyCallout.hidden = stats.runsPlayed > 0 && mode !== "practice";
-    elements.readyCallout.textContent =
-      stats.runsPlayed === 0 ? "First run starts in practice." : "Practice clears strikes.";
+    elements.readyCallout.hidden = mode !== "practice";
+    elements.readyCallout.textContent = "Practice clears strikes instead of ending.";
   }
 
   function renderGoals() {
@@ -383,6 +417,7 @@ export function createSignalRunController({
   function applyEquipped() {
     elements.main.classList.toggle("is-halo", hasUnlock("halo"));
     elements.main.classList.toggle("is-prism", hasUnlock("prism"));
+    elements.main.classList.toggle("is-overdrive", hasUnlock("overdrive"));
     metronomeEnabled = hasUnlock("metronome");
   }
 
@@ -423,11 +458,36 @@ export function createSignalRunController({
       elements.fever.classList.remove("is-fever");
     }
     elements.main.classList.toggle("is-fever", round.feverRemainingMs > 0);
-    elements.ghostPace.textContent = `Ghost ${Math.floor(ghostProgress(ghostPaceCurve, now() - round.startedAt))}`;
-    const projected = calculateCredits({ ...runSummary(round), banked: true });
+    elements.ghostPace.hidden = mode !== "daily";
+    elements.ghostPace.textContent = `Ghost ${Math.floor(ghostProgress(ghostPaceCurve, monotonicNow() - round.startedAt))}`;
+    const summaryNow = runSummary(round);
+    const ledgerActive =
+      hasUnlock("ledger") && (summaryNow.strikes === 0 || summaryNow.bestCombo >= 10);
+    const synergyActive = profile.equipped.filter((id) => id !== "grid").length >= 2;
+    const dailyFirstBank = profile.lastBankedDate !== daily.dateKey;
+    const projected =
+      mode === "practice"
+        ? 0
+        : calculateCredits({
+            ...summaryNow,
+            banked: true,
+            ledgerActive,
+            synergyActive,
+            dailyFirstBank,
+          });
+    if (elements.bankLabel) {
+      elements.bankLabel.textContent =
+        mode !== "practice" && projected > 0 ? `Bank +${formatNumber(projected)} cr` : "Bank";
+    }
+    if (elements.bankBtn) {
+      elements.bankBtn.classList.toggle("is-urgent", mode !== "practice" && round.strikes >= 2 && projected > 0);
+    }
     elements.ledger.textContent = `Bank now: ${formatNumber(projected)} credits`;
     elements.ledger.hidden = !hasUnlock("ledger");
     if (multiplier > lastMultiplier) {
+      if (multiplier % 2 === 0 && profile.soundEnabled) {
+        playCue("combo-up", { combo });
+      }
       elements.comboFlash.textContent = `×${multiplier}`;
       elements.comboFlash.hidden = false;
       elements.comboFlash.classList.remove("is-combo");
@@ -445,8 +505,15 @@ export function createSignalRunController({
 
   function renderGrid() {
     const interactive = phase === "live" && Boolean(round) && isRoundActive(round);
-    const elapsed = round ? now() - round.startedAt : 0;
+    const elapsed = round ? monotonicNow() - round.startedAt : 0;
     const ghostIndex = interactive && mode === "daily" ? ghostIndexForElapsed(elapsed) : -1;
+    const upcomingChain = interactive && isUpcomingChainTarget(round);
+    if (interactive && round.trapIndex !== null && round.trapIndex !== lastTrapIndex) {
+      if (profile.soundEnabled) playCue("trap-warn");
+      lastTrapIndex = round.trapIndex;
+    } else if (!interactive || round.trapIndex === null) {
+      lastTrapIndex = null;
+    }
     for (const tile of tiles) {
       const index = Number(tile.dataset.tileIndex);
       const row = Math.floor(index / 3) + 1;
@@ -454,29 +521,37 @@ export function createSignalRunController({
       const isTarget = interactive && round.targetIndex === index;
       const isCharged = isTarget && round.chargedIndex === index;
       const isTrap = interactive && round.trapIndex === index;
-      const isChain = isTarget && round.chainStage === 1;
+      const isChainActive = isTarget && round.chainStage === 1;
+      const isChainReady = isTarget && upcomingChain;
       const isGhost = ghostIndex === index && !isTarget && !isTrap;
       tile.disabled = !interactive;
       tile.classList.toggle("is-target", isTarget);
       tile.classList.toggle("is-charged", isCharged);
+      tile.classList.toggle("is-chain-ready", isChainReady);
+      tile.classList.toggle("is-chain", isChainActive);
       tile.classList.toggle("is-trap", isTrap);
       tile.classList.toggle("is-ghost", isGhost);
       const label = tile.querySelector(".tile-label");
-      const mark = tile.querySelector(".tile-mark");
+      const iconUse = tile.querySelector(".tile-icon use");
       if (isTrap) {
-        label.textContent = "X";
-        mark.hidden = true;
+        label.textContent = "TRAP";
+        if (iconUse) iconUse.setAttribute("href", "#icon-trap");
       } else if (isTarget) {
-        label.textContent = isChain ? "2" : isCharged ? "3×" : "Tap";
-        mark.hidden = false;
+        label.textContent = isChainActive ? "1" : isChainReady ? "2×" : isCharged ? "3×" : "Tap";
+        if (iconUse) {
+          iconUse.setAttribute(
+            "href",
+            isChainActive || isChainReady ? "#icon-chain" : isCharged ? "#icon-bolt" : "#icon-target",
+          );
+        }
       } else {
         label.textContent = "";
-        mark.hidden = false;
+        if (iconUse) iconUse.setAttribute("href", "#icon-target");
       }
       const description = isTrap
         ? "trap, do not tap"
         : isTarget
-          ? `signal, tap now${isChain ? " twice" : ""}${isCharged ? ", triple points" : ""}`
+          ? `signal, tap now${isChainActive ? " once more" : isChainReady ? " twice" : ""}${isCharged ? ", triple points" : ""}`
           : isGhost
             ? "ghost signal"
             : "empty";
@@ -545,10 +620,11 @@ export function createSignalRunController({
 
   function updateFire() {
     if (!fireGauge) return;
-    const active = phase === "live" && Boolean(round) && isRoundActive(round);
+    const active = phase === "live" && Boolean(round) && isRoundActive(round) && !reducedMotion();
     fireGauge.update({
       heat: round ? round.heat : 0,
       fever: Boolean(round && round.feverRemainingMs > 0),
+      overdrive: hasUnlock("overdrive"),
       active,
     });
   }
@@ -600,6 +676,11 @@ export function createSignalRunController({
     timerId = null;
   }
 
+  function clearCreditRoll() {
+    if (creditRollTimerId !== null) window.clearInterval(creditRollTimerId);
+    creditRollTimerId = null;
+  }
+
   function scheduleTick(delay = TICK_MS) {
     clearTimer();
     if (phase !== "live") return;
@@ -615,6 +696,7 @@ export function createSignalRunController({
   }
 
   function flashTile(index, className) {
+    if (reducedMotion()) return;
     const tile = tiles[index];
     if (!tile) return;
     tile.classList.add(className);
@@ -639,10 +721,24 @@ export function createSignalRunController({
     if (!tile || reducedMotion()) return;
     const pop = document.createElement("span");
     pop.className = result.bonus ? "score-pop is-bonus" : "score-pop";
-    pop.textContent = `+${result.points}`;
+    pop.textContent = result.bonus ? `+${result.points} · +4 cr` : `+${result.points}`;
     tile.append(pop);
     window.setTimeout(() => pop.remove(), 540);
-    for (let spark = 0; spark < 6; spark += 1) {
+    if (result.bonus && elements.bankBtn) {
+      elements.bankBtn.classList.remove("is-drop-pulse");
+      void elements.bankBtn.offsetWidth;
+      elements.bankBtn.classList.add("is-drop-pulse");
+      window.setTimeout(() => elements.bankBtn.classList.remove("is-drop-pulse"), 260);
+    }
+    if (result.nearMiss) {
+      const near = document.createElement("span");
+      near.className = "score-pop is-near";
+      near.textContent = "CLOSE!";
+      tile.append(near);
+      window.setTimeout(() => near.remove(), 540);
+    }
+    const sparkCount = hasUnlock("surge") && result.cause === "perfect" ? 10 : 6;
+    for (let spark = 0; spark < sparkCount; spark += 1) {
       const dot = document.createElement("i");
       dot.className = `spark spark-${spark}`;
       tile.append(dot);
@@ -651,6 +747,7 @@ export function createSignalRunController({
   }
 
   function playFeedback(result) {
+    const overdrive = hasUnlock("overdrive");
     if (result.bonus && profile.soundEnabled) playCue("drop");
     if (result.feverStarted) {
       if (profile.soundEnabled) playCue("fever");
@@ -659,10 +756,10 @@ export function createSignalRunController({
     }
     if (result.outcome === "hit" || result.outcome === "chain") {
       if (profile.soundEnabled) {
-        if (result.outcome === "chain") playCue("chain", { combo: round.combo });
+        if (result.outcome === "chain") playCue("chain", { combo: round.combo, overdrive });
         else if (result.charged) playCue("charged");
-        else if (result.cause === "perfect") playCue("perfect", { combo: round.combo });
-        else playCue("hit", { combo: round.combo });
+        else if (result.cause === "perfect") playCue("perfect", { combo: round.combo, overdrive });
+        else playCue("hit", { combo: round.combo, overdrive });
       }
       vibrate(result.outcome === "chain" ? "chain" : result.charged ? "charged" : "hit", profile.hapticsEnabled);
       return;
@@ -673,7 +770,7 @@ export function createSignalRunController({
       return;
     }
     if (result.outcome === "strike") {
-      if (profile.soundEnabled) playCue("strike");
+      if (profile.soundEnabled) playCue(result.cause === "trap" ? "trap" : "strike");
       vibrate("strike", profile.hapticsEnabled);
       shake();
     }
@@ -698,15 +795,92 @@ export function createSignalRunController({
     return chainWaveHits + redlineHits;
   }
 
-  function renderBreakdown(summary, credits) {
+  function animateCreditsRoll(targetCredits) {
+    if (creditRollTimerId !== null) window.clearInterval(creditRollTimerId);
+    creditRollTimerId = null;
+    if (targetCredits <= 0 || reducedMotion()) {
+      elements.finalCredits.textContent = formatNumber(targetCredits);
+      if (targetCredits > 0 && profile.soundEnabled) playCue("bank-jackpot");
+      return;
+    }
+    const steps = 10;
+    let currentStep = 0;
+    elements.finalCredits.textContent = "0";
+    creditRollTimerId = window.setInterval(() => {
+      currentStep += 1;
+      const value = Math.round((targetCredits * currentStep) / steps);
+      elements.finalCredits.textContent = formatNumber(value);
+      if (currentStep < steps) {
+        if (profile.soundEnabled) playCue("bank-tick", { step: currentStep });
+      } else {
+        window.clearInterval(creditRollTimerId);
+        creditRollTimerId = null;
+        if (profile.soundEnabled) playCue("bank-jackpot");
+      }
+    }, 38);
+  }
+
+  function renderResultRewards(progress, summary) {
+    if (elements.rankup) {
+      elements.rankup.hidden = !progress?.rankedUp;
+      if (progress?.rankedUp) elements.rankup.textContent = `Rank up · ${progress.newRank}`;
+    }
+    if (elements.bonusChips) {
+      elements.bonusChips.replaceChildren();
+      const chips = [];
+      if (progress?.bonusBreakdown?.dailyBonus > 0) chips.push(`+${progress.bonusBreakdown.dailyBonus} Daily First-Bank`);
+      if (progress?.bonusBreakdown?.ledgerBonus > 0) chips.push(`+${progress.bonusBreakdown.ledgerBonus} Ledger (+25%)`);
+      if (progress?.bonusBreakdown?.synergyBonus > 0) chips.push(`+${progress.bonusBreakdown.synergyBonus} 2-Mod Synergy`);
+      if (summary?.banked && progress && progress.credits > 0) {
+        const lostOnWipe = Math.floor(calculateCredits({ ...summary, banked: true }) / 3);
+        const saved = Math.max(0, progress.credits - lostOnWipe);
+        if (saved > 0) chips.push(`Saved +${formatNumber(saved)} cr`);
+      }
+      for (const label of chips) {
+        const chip = document.createElement("span");
+        chip.className = "bonus-chip";
+        chip.textContent = label;
+        elements.bonusChips.append(chip);
+      }
+      elements.bonusChips.hidden = chips.length === 0;
+    }
+    const nextUnlock = UNLOCKS.find(
+      (unlock) => unlock.price > 0 && !profile.unlocks.includes(unlock.id),
+    );
+    const canBuyAny = UNLOCKS.some(
+      (unlock) => unlock.price > 0 && !profile.unlocks.includes(unlock.id) && profile.credits >= unlock.price,
+    );
+    if (elements.unlockReady) elements.unlockReady.hidden = !canBuyAny;
+    if (elements.nextUnlockBox && elements.nextUnlockText && elements.nextUnlockBar) {
+      if (!nextUnlock || canBuyAny) {
+        elements.nextUnlockBox.hidden = true;
+      } else {
+        const remaining = Math.max(0, nextUnlock.price - profile.credits);
+        elements.nextUnlockBox.hidden = false;
+        elements.nextUnlockText.textContent = `${formatNumber(remaining)} cr away from ${nextUnlock.name}`;
+        elements.nextUnlockBar.style.transform = `scaleX(${Math.min(1, profile.credits / nextUnlock.price).toFixed(3)})`;
+      }
+    }
+  }
+
+  function renderBreakdown(summary, credits, potentialOverride = null) {
     elements.gradeBreakdown.textContent = `Perfect ${summary.perfectCount} · Good ${summary.goodCount} · Late ${summary.lateCount}`;
     elements.bonusBreakdown.textContent = `3× tiles ${summary.chargedHits} · Chains ${chainCountForHits(summary.hits)} · 2× ${summary.feverTriggers} · Drops ${summary.bonusDrops}`;
-    const potential = calculateCredits({ ...summary, banked: true });
-    elements.creditBreakdown.textContent = `Credits ${formatNumber(credits)} · bank would pay ${formatNumber(potential)}`;
+    const potential = potentialOverride ?? calculateCredits({ ...summary, banked: true });
+    if (potential <= 0) {
+      elements.creditBreakdown.hidden = true;
+      elements.creditBreakdown.textContent = "";
+    } else {
+      elements.creditBreakdown.hidden = false;
+      elements.creditBreakdown.textContent = summary.banked
+        ? `Banked ${formatNumber(credits)} credits (100%)`
+        : `3 strikes paid ${formatNumber(credits)} of ${formatNumber(potential)} possible credits`;
+    }
   }
 
   async function finishRound() {
     if (!round || phase !== "live" || roundFinalized) return;
+    if (!transitionTo("result")) return;
     roundFinalized = true;
     clearTimer();
     const summary = runSummary(round);
@@ -714,7 +888,6 @@ export function createSignalRunController({
     lastSummary = summary;
 
     if (mode === "practice") {
-      phase = "result";
       profile.onboardingDone = true;
       void saveSignalRunProfile(profile).catch((error) =>
         reportError(error, "Onboarding progress could not be saved."),
@@ -729,8 +902,9 @@ export function createSignalRunController({
       elements.record.hidden = true;
       setResultTheme(summary);
       elements.resultCallsign.textContent = callsignLabel();
-      elements.nextGoal.textContent = "Bank before three.";
+      elements.nextGoal.textContent = "Practice mode — no credits earned.";
       elements.nextHook.textContent = nextMasteryHint(stats);
+      renderResultRewards(null, summary);
       renderBreakdown(summary, 0);
       render();
       elements.again.focus();
@@ -741,7 +915,6 @@ export function createSignalRunController({
     const progress = applyRunToProgress({ stats, profile }, summary, now());
     stats = progress.stats;
     profile = progress.profile;
-    phase = "result";
     elements.resultKicker.textContent = mode === "daily" && summary.banked ? "Daily complete" : summary.banked ? "Banked" : "Run ended";
     elements.resultTitle.textContent = resultCopy(summary.banked);
     elements.resultCallsign.textContent = callsignLabel();
@@ -755,15 +928,17 @@ export function createSignalRunController({
     elements.nextGoal.textContent = goalForStreak(profile.streak);
     elements.nextHook.textContent =
       summary.chargedHits === 0
-        ? "Next: lime tiles pay 3×."
+        ? "Next: 3× gold bolt tiles."
         : chainCountForHits(summary.hits) === 0
           ? "Next: double taps at wave 4."
           : nextMasteryHint(stats);
-    renderBreakdown(summary, progress.credits);
+    renderResultRewards(progress, summary);
+    renderBreakdown(summary, progress.credits, progress.potentialCredits);
     render();
+    if (summary.banked) animateCreditsRoll(progress.credits);
     elements.again.focus();
-    announce(summary.banked ? `Banked ${summary.score}.` : "Three strikes.");
-    if (progress.isRecord && profile.soundEnabled) playCue("record");
+    announce(summary.banked ? `Banked ${progress.credits} credits.` : "Three strikes.");
+    if ((progress.isRecord || progress.rankedUp) && profile.soundEnabled) playCue("record");
     try {
       await Promise.all([
         saveSignalRunStats(stats),
@@ -771,7 +946,7 @@ export function createSignalRunController({
         clearSignalRunSession(),
       ]);
     } catch (error) {
-      reportError(error, "The Tap Dance result could not be saved.");
+      reportError(error, "The Pulse Grid result could not be saved.");
     }
   }
 
@@ -811,7 +986,7 @@ export function createSignalRunController({
   function tick() {
     timerId = null;
     if (phase !== "live" || !round) return;
-    const current = now();
+    const current = monotonicNow();
     if (current < hitStopUntil) {
       scheduleTick(hitStopUntil - current);
       return;
@@ -829,8 +1004,10 @@ export function createSignalRunController({
     dailySprint = mode === "daily",
   } = {}) {
     if (pendingActions > 0 || !initialized) return;
+    if (!transitionTo("live")) return;
     pendingActions += 1;
     clearTimer();
+    clearCreditRoll();
     ensureDaily();
     mode = practice ? "practice" : dailySprint ? "daily" : "endless";
     runRandom = makeRandom();
@@ -842,23 +1019,25 @@ export function createSignalRunController({
     pausedSnapshot = null;
     lastMultiplier = 1;
     lastStrikeCount = 0;
+    lastTrapIndex = null;
     elements.result.classList.remove("is-bank", "is-record", "is-prism");
+    const isFirstRun = stats.runsPlayed === 0 && !profile.onboardingDone && mode !== "practice";
     round = withRng(
       createRoundState({
-        now: now(),
+        now: monotonicNow(),
         random: runRandom,
         randomState: runRandom.getState(),
+        warmupHits: isFirstRun ? 3 : 0,
       }),
     );
-    phase = "live";
     if (profile.soundEnabled) void prepareAudio();
     render();
     focusTile(0);
-    announce(mode === "practice" ? "Practice. Get ready." : "Get ready.");
+    announce(mode === "practice" ? "Practice. Get ready." : isFirstRun ? "Warm-up. Get ready." : "Get ready.");
     try {
       await clearSignalRunSession();
     } catch (error) {
-      reportError(error, "The previous Tap Dance session could not be cleared.");
+      reportError(error, "The previous Pulse Grid session could not be cleared.");
     } finally {
       pendingActions -= 1;
     }
@@ -867,14 +1046,14 @@ export function createSignalRunController({
 
   async function pause() {
     if (phase !== "live" || !round || pendingActions > 0) return;
-    const snapshot = createPausedRound(round, now(), mode);
+    const snapshot = createPausedRound(round, monotonicNow(), mode);
     if (!snapshot) {
       void finishRound();
       return;
     }
+    if (!transitionTo("paused")) return;
     clearTimer();
     pausedSnapshot = snapshot;
-    phase = "paused";
     render();
     elements.resume.focus();
     pendingActions += 1;
@@ -882,7 +1061,7 @@ export function createSignalRunController({
       await saveSignalRunSession(snapshot);
       announce("Paused.");
     } catch (error) {
-      reportError(error, "The paused Tap Dance session could not be saved.");
+      reportError(error, "The paused Pulse Grid session could not be saved.");
     } finally {
       pendingActions -= 1;
     }
@@ -904,27 +1083,28 @@ export function createSignalRunController({
       }
       runRandom = makeRandom();
       if (runRandom) runRandom.setState(pausedSnapshot.rngState);
-      const resumed = withRng(resumePausedRound(pausedSnapshot, now()));
+      const resumed = withRng(resumePausedRound(pausedSnapshot, monotonicNow()));
       if (!resumed) {
-        phase = "ready";
+        transitionTo("ready");
         pausedSnapshot = null;
         render();
         return;
       }
+      if (!transitionTo("live")) return;
       round = resumed;
       pausedSnapshot = null;
-      phase = "live";
       hitStopUntil = 0;
       roundFinalized = false;
       lastMultiplier = comboMultiplier(round.combo);
       lastStrikeCount = round.strikes;
+      lastTrapIndex = round.trapIndex;
       if (profile.soundEnabled) void prepareAudio();
       render();
       focusTile(round.targetIndex >= 0 ? round.targetIndex : 0);
       announce("Resumed.");
       scheduleTick();
     } catch (error) {
-      reportError(error, "The paused Tap Dance session could not be resumed.");
+      reportError(error, "The paused Pulse Grid session could not be resumed.");
     } finally {
       pendingActions -= 1;
     }
@@ -961,11 +1141,12 @@ export function createSignalRunController({
 
   function handleTileInteraction(event) {
     const tile = event.target.closest("[data-tile-index]");
-    if (!tile || phase !== "live" || !round) return;
-    if (event.type === "click" && event.detail > 0 && now() - lastPointerDownAt < 600) return;
+    if (!tile || phase !== "live" || !round || roundFinalized) return;
+    if (event.type === "click" && event.detail > 0) return;
     const index = Number(tile.dataset.tileIndex);
-    const tapAt = now();
-    let result = withRng(resolveTap(round, index, tapAt, runRandom));
+    const tapAt = monotonicNow();
+    const tapOptions = hasUnlock("magnet") ? { dropChance: 0.24 } : undefined;
+    let result = withRng(resolveTap(round, index, tapAt, runRandom, tapOptions));
     if (result.outcome === "ignored" && isRoundActive(round) && tapAt >= round.targetEndsAt) {
       result = withRng(advanceRound(round, tapAt, runRandom));
     }
@@ -979,13 +1160,14 @@ export function createSignalRunController({
     announceTapResult(result, index);
     if (checkRunEnd()) return;
     renderLive();
-    if (scored) scheduleTick(Math.max(0, hitStopUntil - now()));
+    if (scored) scheduleTick(Math.max(0, hitStopUntil - monotonicNow()));
   }
 
   function handlePointerDown(event) {
+    if (profile.soundEnabled) void prepareAudio();
     const tile = event.target.closest("[data-tile-index]");
     if (tile) focusTile(Number(tile.dataset.tileIndex));
-    lastPointerDownAt = now();
+    lastPointerDownAt = monotonicNow();
     handleTileInteraction(event);
   }
 
@@ -1007,13 +1189,15 @@ export function createSignalRunController({
 
   function handleGlobalKeydown(event) {
     if (document.hidden || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (profile.soundEnabled) void prepareAudio();
     if (event.target.matches("input, textarea, select, [contenteditable='true']")) return;
+    if (pendingActions > 0) return;
     const key = event.key.toLowerCase();
     if (key === "p") {
       event.preventDefault();
-      if (phase === "live") void pause();
+      if (phase === "live" && !roundFinalized) void pause();
       else if (phase === "paused") void resume();
-    } else if (key === "b" && phase === "live") {
+    } else if (key === "b" && phase === "live" && !roundFinalized) {
       event.preventDefault();
       void bank();
     } else if (key === "r" && phase === "result") {
@@ -1023,8 +1207,8 @@ export function createSignalRunController({
   }
 
   async function bank() {
-    if (phase !== "live" || !round) return;
-    const result = bankRound(round, now());
+    if (phase !== "live" || !round || roundFinalized || pendingActions > 0) return;
+    const result = bankRound(round, monotonicNow());
     round = result.round;
     if (profile.soundEnabled) playCue("bank");
     vibrate("hit", profile.hapticsEnabled);
@@ -1038,7 +1222,7 @@ export function createSignalRunController({
     try {
       await saveSignalRunProfile(profile);
     } catch (error) {
-      reportError(error, "Tap Dance settings could not be saved.");
+      reportError(error, "Pulse Grid settings could not be saved.");
     }
   }
 
@@ -1052,7 +1236,16 @@ export function createSignalRunController({
         announce("Not enough credits.");
         return;
       }
+      justBoughtId = id;
+      if (profile.soundEnabled) playCue("unlock");
+      vibrate("fever", profile.hapticsEnabled);
       await updateProfile(result.profile, "Unlocked.");
+      window.setTimeout(() => {
+        if (justBoughtId === id) {
+          justBoughtId = null;
+          renderShop();
+        }
+      }, 900);
       return;
     }
     const slot = profile.equipped.includes(id) ? 0 : profile.equipped.length < 2 ? profile.equipped.length : 0;
@@ -1098,7 +1291,7 @@ export function createSignalRunController({
       const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "tap-dance-data.json";
+      link.download = "pulse-grid-data.json";
       link.hidden = true;
       document.body.append(link);
       link.click();
@@ -1111,7 +1304,7 @@ export function createSignalRunController({
   }
 
   async function handleDelete() {
-    if (typeof window.confirm === "function" && !window.confirm("Delete local Tap Dance data?")) return;
+    if (typeof window.confirm === "function" && !window.confirm("Delete local Pulse Grid data?")) return;
     try {
       await clearAllSignalRunData();
       stats = createEmptyStats();
@@ -1120,6 +1313,7 @@ export function createSignalRunController({
       round = null;
       pausedSnapshot = null;
       clearTimer();
+      clearCreditRoll();
       render();
       announce("Local data deleted.");
     } catch (error) {
@@ -1181,7 +1375,9 @@ export function createSignalRunController({
   return {
     async init() {
       try {
-        const stored = await loadSignalRunGame();
+        const stored = await loadSignalRunGame({
+          onCorrupt: (msg) => showStorageError(msg),
+        });
         stats = stored.stats;
         profile = stored.profile;
         if (stored.pausedRound) {
@@ -1194,12 +1390,8 @@ export function createSignalRunController({
           announce("A paused run is ready.");
         }
         ensureDaily();
-        if (!stored.pausedRound && !profile.onboardingDone && stats.runsPlayed === 0) {
-          mode = "practice";
-          helpOpen = true;
-        }
       } catch (error) {
-        reportError(error, "Tap Dance data could not be loaded.");
+        reportError(error, "Pulse Grid data could not be loaded.");
       }
       if (!runRandom) runRandom = makeRandom();
       fireGauge = createFireGauge({ canvas: elements.heatFire });

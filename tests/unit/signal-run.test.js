@@ -8,6 +8,7 @@ import {
   SIGNAL_RUN_FEVER_MS,
   SIGNAL_RUN_HEAT_MAX,
   SIGNAL_RUN_LEAD_IN_MS,
+  SIGNAL_RUN_START_TARGET_MS,
   SIGNAL_RUN_TILE_COUNT,
   advanceRound,
   bankRound,
@@ -18,6 +19,7 @@ import {
   expireTarget,
   flowSwingMs,
   isRoundActive,
+  isUpcomingChainTarget,
   isValidPausedRound,
   normalizePausedRound,
   PAUSED_ROUND_FIELDS,
@@ -31,6 +33,8 @@ import {
   waveKind,
 } from "../../src/domain/signal-run.js";
 import {
+  DAILY_FIRST_BANK_BONUS,
+  UNLOCKS,
   applyRunToProgress,
   calculateCredits,
   createDailySeed,
@@ -324,7 +328,7 @@ test("banking ends the run and death pays a third of the credits", () => {
     NOW,
   );
   const potential = calculateCredits({ ...summary, banked: true });
-  assert.equal(bankedProgress.credits, potential);
+  assert.equal(bankedProgress.credits, potential + DAILY_FIRST_BANK_BONUS);
   assert.equal(deadProgress.credits, Math.floor(potential / 3));
   assert.ok(calculateCredits({ ...summary, score: 1000, banked: true }) > potential);
 });
@@ -506,8 +510,67 @@ test("unlocks can be bought and equipped into two slots", () => {
 test("reminder file and haptics patterns use terse local content", () => {
   const ics = buildIcs({ seedKey: "7F2A", now: Date.UTC(2026, 0, 1) });
   assert.equal(dailyIcsDate(Date.UTC(2026, 0, 1)), "20260102");
-  assert.ok(ics.includes("Run 7F2A"));
+  assert.ok(ics.includes("Daily 7F2A"));
   assert.ok(ics.includes("RRULE:FREQ=DAILY"));
   assert.deepEqual(HAPTIC_PATTERNS.hit, 12);
   assert.deepEqual(HAPTIC_PATTERNS.fever, [30, 40, 30, 40, 90]);
+});
+
+test("wave 4 double-tap targets are telegraphed before first tap and warmup extends initial window", () => {
+  const warmup = createRoundState({ now: NOW, random: fixedRandom(), warmupHits: 3 });
+  const spawnedWarmup = advanceRound(warmup, NOW + SIGNAL_RUN_LEAD_IN_MS, fixedRandom()).round;
+  assert.equal(
+    spawnedWarmup.targetEndsAt - spawnedWarmup.targetShownAt,
+    SIGNAL_RUN_START_TARGET_MS + 250,
+  );
+  assert.equal(isUpcomingChainTarget(spawnedWarmup), false);
+
+  const { round: wave4Round } = playHits(
+    startRound(),
+    40,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
+  );
+  assert.equal(wave4Round.wave, 4);
+  assert.equal(wave4Round.chainStage, 0);
+  assert.equal(isUpcomingChainTarget(wave4Round), true);
+});
+
+test("ledger, synergy, daily first-bank, and magnet drop chance reward banking", () => {
+  const magnetRound = startRound();
+  const guaranteedDrop = resolveTap(
+    magnetRound,
+    magnetRound.targetIndex,
+    NOW + SIGNAL_RUN_LEAD_IN_MS,
+    () => 0.2,
+    { dropChance: 0.24 },
+  );
+  assert.equal(guaranteedDrop.bonus, true);
+
+  const richProfile = {
+    ...createEmptyProfile(),
+    unlocks: ["grid", "ledger", "magnet"],
+    equipped: ["ledger", "magnet"],
+  };
+  const summary = {
+    score: 1500,
+    deepestWave: 2,
+    feverTriggers: 1,
+    bestCombo: 10,
+    bonusDrops: 2,
+    strikes: 0,
+    banked: true,
+    accuracy: 0.8,
+  };
+  const firstBank = applyRunToProgress({ stats: createEmptyStats(), profile: richProfile }, summary, NOW);
+  assert.equal(firstBank.bonusBreakdown.dailyBonus, DAILY_FIRST_BANK_BONUS);
+  assert.ok(firstBank.bonusBreakdown.ledgerBonus > 0);
+  assert.ok(firstBank.bonusBreakdown.synergyBonus > 0);
+
+  const secondBank = applyRunToProgress(
+    { stats: firstBank.stats, profile: firstBank.profile },
+    summary,
+    NOW + 60_000,
+  );
+  assert.equal(secondBank.bonusBreakdown.dailyBonus, 0);
+  assert.ok(UNLOCKS.some((u) => u.id === "overdrive"));
 });

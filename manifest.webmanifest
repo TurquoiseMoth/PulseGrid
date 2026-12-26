@@ -1,7 +1,7 @@
 {
-  "name": "Tap Dance",
-  "short_name": "Tap Dance",
-  "description": "Tap the lit tile. Bank before three.",
+  "name": "Pulse Grid",
+  "short_name": "Pulse Grid",
+  "description": "An offline reflex game. Tap the lit tile, build combos, and bank before three strikes.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
@@ -10,7 +10,7 @@
   "theme_color": "#eef3f8",
   "icons": [
     {
-      "src": "assets/tap-dance.svg",
+      "src": "assets/pulse-grid.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

@@ -33,7 +33,7 @@ const BANNED = [
   { label: "timer copy", pattern: /45[- ]second|Play 45|NextMove|Time left|countdown/i },
   { label: "Atkinson", pattern: /Atkinson/i },
   { label: "round timer constant", pattern: /SIGNAL_RUN_ROUND_MS|remainingRoundMs|signal-run-countdown|signal-run-time\b/i },
-  { label: "old brand", pattern: /Pulse Grid|pulse-grid/i },
+  { label: "old brand", pattern: /Tap Dance|tap-dance/i },
 ];
 
 test("app files contain no slop tokens or timer remnants", () => {
@@ -58,11 +58,11 @@ test("visuals stay flat and use exactly three type tiers", () => {
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)"));
 });
 
-test("visible brand is Tap Dance", () => {
+test("visible brand is Pulse Grid", () => {
   const html = readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.ok(html.includes("<title>Tap Dance</title>"));
-  assert.ok(html.includes('href="assets/tap-dance.svg"'));
-  assert.equal(html.includes("Pulse Grid"), false);
+  assert.ok(html.includes("<title>Pulse Grid</title>"));
+  assert.ok(html.includes('href="assets/pulse-grid.svg"'));
+  assert.equal(html.includes("Tap Dance"), false);
 });
 
 test("CSP allows local font and blob downloads without inline code", () => {

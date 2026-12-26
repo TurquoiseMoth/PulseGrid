@@ -12,6 +12,7 @@ precision mediump float;
 uniform float u_time;
 uniform float u_intensity;
 uniform float u_fever;
+uniform float u_overdrive;
 varying vec2 v_uv;
 
 float hash(vec2 p) {
@@ -50,10 +51,14 @@ void main() {
   float edge = abs(uv.x - 0.5) * 2.0;
   float edgeFade = 1.0 - smoothstep(0.55, 1.0, edge);
   float pulse = 0.94 + 0.06 * sin(t * 2.5 + uv.x * 9.0);
-  vec3 lime = vec3(0.85, 0.94, 0.0);
-  vec3 deepLime = vec3(0.55, 0.72, 0.0);
-  vec3 base = mix(lime, deepLime, smoothstep(0.0, 1.0, uv.y));
-  vec3 color = mix(base, lime, u_fever * 0.7);
+  vec3 orange = vec3(1.0, 0.45, 0.08);
+  vec3 gold = vec3(1.0, 0.82, 0.08);
+  vec3 cyan = vec3(0.0, 0.9, 1.0);
+  vec3 magenta = vec3(0.92, 0.25, 0.98);
+  vec3 base = mix(orange, gold, smoothstep(0.0, 1.0, uv.y));
+  vec3 feverColor = mix(gold, cyan, u_fever * 0.55);
+  vec3 overdriveColor = mix(cyan, magenta, smoothstep(0.0, 1.0, uv.y));
+  vec3 color = mix(mix(base, feverColor, u_fever), overdriveColor, u_overdrive * u_fever);
   gl_FragColor = vec4(color, body * u_intensity * edgeFade * pulse);
 }
 `;
@@ -85,6 +90,7 @@ export function createFireGauge({ canvas } = {}) {
   let timeLocation = null;
   let intensityLocation = null;
   let feverLocation = null;
+  let overdriveLocation = null;
 
   try {
     const compile = (type, source) => {
@@ -126,7 +132,13 @@ export function createFireGauge({ canvas } = {}) {
     timeLocation = gl.getUniformLocation(program, "u_time");
     intensityLocation = gl.getUniformLocation(program, "u_intensity");
     feverLocation = gl.getUniformLocation(program, "u_fever");
-    if (timeLocation === null || intensityLocation === null || feverLocation === null) {
+    overdriveLocation = gl.getUniformLocation(program, "u_overdrive");
+    if (
+      timeLocation === null ||
+      intensityLocation === null ||
+      feverLocation === null ||
+      overdriveLocation === null
+    ) {
       return noopGauge(canvas);
     }
 
@@ -142,6 +154,7 @@ export function createFireGauge({ canvas } = {}) {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let intensity = 0;
   let feverMode = 0;
+  let overdriveMode = 0;
   let frameId = null;
   let width = 0;
   let height = 0;
@@ -166,6 +179,7 @@ export function createFireGauge({ canvas } = {}) {
     gl.uniform1f(timeLocation, timeMs / 1000);
     gl.uniform1f(intensityLocation, intensity);
     gl.uniform1f(feverLocation, feverMode);
+    gl.uniform1f(overdriveLocation, overdriveMode);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -176,8 +190,9 @@ export function createFireGauge({ canvas } = {}) {
   }
 
   return {
-    update({ heat = 0, fever = false, active = false } = {}) {
+    update({ heat = 0, fever = false, overdrive = false, active = false } = {}) {
       feverMode = fever ? 1 : 0;
+      overdriveMode = overdrive ? 1 : 0;
       const level = fever
         ? 1
         : Math.max(0, Math.min(1, (Number(heat) - 15) / 85)) * 0.9;

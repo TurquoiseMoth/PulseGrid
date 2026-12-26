@@ -1,9 +1,14 @@
+export const DAILY_FIRST_BANK_BONUS = 25;
+
 export const UNLOCKS = [
-  { id: "grid", name: "Grid", price: 0, kind: "skin", effect: "Base tile treatment" },
-  { id: "halo", name: "Halo", price: 250, kind: "skin", effect: "Ring on the live signal" },
-  { id: "metronome", name: "Metronome", price: 450, kind: "audio", effect: "Audible timing cue" },
-  { id: "prism", name: "Prism", price: 650, kind: "effect", effect: "Layered fever highlight" },
-  { id: "ledger", name: "Ledger", price: 900, kind: "effect", effect: "Live bank projection" },
+  { id: "grid", name: "Grid", price: 0, kind: "skin", role: "Base", effect: "Standard tile style" },
+  { id: "halo", name: "Halo", price: 250, kind: "skin", role: "Visual", effect: "Ring on the live signal" },
+  { id: "metronome", name: "Metronome", price: 450, kind: "audio", role: "Audio", effect: "Audible timing cue" },
+  { id: "prism", name: "Prism", price: 650, kind: "effect", role: "Visual", effect: "Layered fever highlight" },
+  { id: "ledger", name: "Ledger", price: 900, kind: "effect", role: "Economy", effect: "+25% banked credits at 0 strikes or 10+ combo" },
+  { id: "surge", name: "Surge", price: 1200, kind: "effect", role: "Visual", effect: "10-spark burst & shockwave on Perfect hits" },
+  { id: "magnet", name: "Magnet", price: 1500, kind: "effect", role: "Economy", effect: "Doubles bonus credit drop chance" },
+  { id: "overdrive", name: "Overdrive", price: 1800, kind: "effect", role: "Shader", effect: "Cyan/magenta fever plasma & harmonic layer" },
 ];
 
 const DAY_MS = 86_400_000;
@@ -114,15 +119,23 @@ export function calculateCredits({
   bestCombo,
   bonusDrops,
   banked = true,
+  ledgerActive = false,
+  synergyActive = false,
+  dailyFirstBank = false,
 } = {}) {
   const waveBonus = 8 * nonNegativeInt(deepestWave);
   const feverBonus = 5 * nonNegativeInt(feverTriggers);
   const dropBonus = 4 * nonNegativeInt(bonusDrops);
   const bankBonus = banked === false ? 0 : Math.min(80, 2 * nonNegativeInt(bestCombo));
-  return Math.min(
+  const base = Math.min(
     400,
     Math.floor(nonNegativeInt(score) / 150) + waveBonus + feverBonus + dropBonus + bankBonus,
   );
+  if (banked === false) return base;
+  const ledgerBonus = ledgerActive ? Math.round(base * 0.25) : 0;
+  const synergyBonus = synergyActive ? Math.round(base * 0.05) : 0;
+  const dailyBonus = dailyFirstBank ? DAILY_FIRST_BANK_BONUS : 0;
+  return base + ledgerBonus + synergyBonus + dailyBonus;
 }
 
 export function createEmptyStats() {
@@ -146,6 +159,7 @@ export function createEmptyProfile() {
     streak: 0,
     streakFreezes: 0,
     lastPlayedDate: null,
+    lastBankedDate: null,
     onboardingDone: false,
     soundEnabled: true,
     hapticsEnabled: true,
@@ -190,6 +204,7 @@ export function normalizeProfile(value) {
     streak: nonNegativeInt(value.streak),
     streakFreezes: Math.min(1, nonNegativeInt(value.streakFreezes)),
     lastPlayedDate: typeof value.lastPlayedDate === "string" ? value.lastPlayedDate : null,
+    lastBankedDate: typeof value.lastBankedDate === "string" ? value.lastBankedDate : null,
     onboardingDone: value.onboardingDone === true,
     soundEnabled: value.soundEnabled !== false,
     hapticsEnabled: value.hapticsEnabled !== false,
@@ -227,12 +242,33 @@ export function recordRunResult(stats, summary, now) {
 }
 
 export function applyRunToProgress({ stats, profile }, summary, now) {
+  const previousRank = masteryRank(stats);
   const result = recordRunResult(stats, summary, now);
+  const newRank = masteryRank(result.stats);
   const safeProfile = normalizeProfile(profile);
   const banked = summary?.banked !== false;
-  const potentialCredits = calculateCredits({ ...summary, banked: true });
-  const credits = banked ? potentialCredits : Math.floor(potentialCredits / 3);
   const today = utcDateKey(now);
+  const ledgerActive =
+    banked &&
+    safeProfile.equipped.includes("ledger") &&
+    (nonNegativeInt(summary?.strikes) === 0 || nonNegativeInt(summary?.bestCombo) >= 10);
+  const synergyActive = banked && safeProfile.equipped.filter((id) => id !== "grid").length >= 2;
+  const dailyFirstBank = banked && safeProfile.lastBankedDate !== today;
+
+  const baseCredits = calculateCredits({ ...summary, banked: true });
+  const potentialCredits = calculateCredits({
+    ...summary,
+    banked: true,
+    ledgerActive,
+    synergyActive,
+    dailyFirstBank,
+  });
+  const credits = banked ? potentialCredits : Math.floor(baseCredits / 3);
+  const bonusBreakdown = {
+    ledgerBonus: ledgerActive ? Math.round(baseCredits * 0.25) : 0,
+    synergyBonus: synergyActive ? Math.round(baseCredits * 0.05) : 0,
+    dailyBonus: dailyFirstBank ? DAILY_FIRST_BANK_BONUS : 0,
+  };
   let streak = safeProfile.streak;
   let streakFreezes = safeProfile.streakFreezes;
   let streakAdvanced = false;
@@ -259,7 +295,11 @@ export function applyRunToProgress({ stats, profile }, summary, now) {
 
   return {
     isRecord: result.isRecord,
+    rankedUp: newRank !== previousRank,
+    newRank,
     credits,
+    potentialCredits,
+    bonusBreakdown,
     streak,
     stats: result.stats,
     profile: {
@@ -268,6 +308,7 @@ export function applyRunToProgress({ stats, profile }, summary, now) {
       streak: Math.min(999, streak),
       streakFreezes,
       lastPlayedDate: today,
+      lastBankedDate: banked ? today : safeProfile.lastBankedDate,
     },
   };
 }
@@ -327,8 +368,8 @@ export function nextMasteryHint(stats) {
 
 export function goalForStreak(streak) {
   const days = nonNegativeInt(streak);
-  if (days === 0) return "Bank before three.";
-  if (days === 1) return "Bank, then return tomorrow.";
+  if (days === 0) return "No active streak yet.";
+  if (days === 1) return "Bank again tomorrow.";
   if (days === 2) return "Two banked days in a row.";
   return `${days} days in a row.`;
 }
